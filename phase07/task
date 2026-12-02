@@ -1,0 +1,365 @@
+# Tasks: Emergency Prioritization & Rescue Routing
+
+**Input**: Design documents from `/specs/006-emergency-prioritization-routing/`
+**Prerequisites**: `spec.md` (required), root `plan.md` (required), `.specify/memory/constitution.md`, Phase 06 emergency outputs (`specs/005-emergency-reporting-authentication/tasks.md`), Phase 01 corridor fixture, Phase 04/05 road-condition outputs
+
+**Tests**: Included as required by Constitution Principle X. Write each test first, verify it fails, then implement.
+
+**Organization**: Tasks are grouped by user story so each P1 story can be implemented and tested independently.
+
+---
+
+## Hard Prerequisites and Implementation Assumptions
+
+**No feature-local `plan.md`, `data-model.md`, `contracts/`, or `research.md` exists for this feature.** `setup-tasks.sh` reports `plan.md not found`; this is expected. Implement directly from this file, `specs/006-emergency-prioritization-routing/spec.md`, root `plan.md`, the constitution, and Phase 06 task interfaces. Do not add Phase 06 intake, Phase 05 forecasting/commands, Phase 08 UI/dashboard, real dispatch, signal control, or ambulance-fleet optimization.
+
+**Language/build**: Java 17, Maven, JUnit 5. Phase 06 should already have created `pom.xml`; if absent, create it with JUnit 5 and Surefire. Main sources: `src/main/java/com/ecotwins/rescue/`. Test sources: `src/test/java/com/ecotwins/rescue/`.
+
+**Base package**: `com.ecotwins.rescue`, subpackages `config`, `error`, `model`, `road`, `routing`, `priority`, `progress`, `resolution`, `source`, `audit`, `integration`.
+
+**Time**: simulated domain time is `LocalDateTime`; real security/audit time is `Instant`. Never call `LocalDateTime.now()` or `Instant.now()` inside domain services; callers/tests pass both.
+
+**Phase 06 inputs**:
+- `com.ecotwins.emergency.model.ActiveEmergency` has accessors `activeEmergencyId()`, `acceptedReportId()`, `segmentId()`, `severity()`, `acceptedSimulatedAt()`, `acceptedAt()`, `state()`.
+- `com.ecotwins.emergency.model.EmergencySeverity` has `LOW`, `MEDIUM`, `HIGH`, `CRITICAL` and `int rank()`.
+- `com.ecotwins.emergency.EmergencyFacade` has `List<ActiveEmergency> activeEmergencies()` and `Optional<ActiveEmergency> activeEmergency(String activeEmergencyId)`.
+- Only `ActiveEmergency` values are eligible. Do not import Phase 06 report/store internals beyond the adapter and the public `ActiveEmergency` type.
+
+**Phase 07 domain values**:
+- `RescueState`: `UNROUTED`, `ROUTED`, `EN_ROUTE`, `ARRIVED`, `UNREACHABLE`, `RESOLVED`.
+- `ResolutionOutcome`: `RESOLVED`.
+- `RescueFailureReason`: `UNKNOWN_ORIGIN`, `UNKNOWN_INCIDENT_SEGMENT`, `INCIDENT_SEGMENT_BLOCKED`, `NO_SAFE_ROUTE`, `NO_APPLIED_ROUTE`, `NOT_DISPATCHED`, `INVALID_STATE`, `STALE_INPUT`, `INVALID_TRAVEL_TIME`, `NOT_ARRIVED`, `ALREADY_RESOLVED`, `SOURCE_UNAVAILABLE`, `TIME_INCONSISTENT`, `AUDIT_UNAVAILABLE`.
+- `RescueDefaults`: `DEFAULT_AMBULANCE_ORIGIN_NODE = "HOSPITAL"`, `ROAD_CONDITION_MAX_AGE = Duration.ofMinutes(5)`, `MIN_TRAVEL_SECONDS = 1`.
+
+**Corridor fixture (embedded because Phase 01 artifacts are not present)**:
+- Nodes: `UNIVERSITY_GATE`, `NORTH_JUNCTION`, `MID_JUNCTION`, `HOSPITAL_ROAD_JUNCTION`, `HOSPITAL_ENTRY_JUNCTION`, `HOSPITAL`.
+- Segments (undirected, ID, endpoint A, endpoint B, length metres, base seconds):
+  - `GATE_NORTH`, `UNIVERSITY_GATE`, `NORTH_JUNCTION`, `300`, `30`
+  - `CAMPUS_ROAD`, `NORTH_JUNCTION`, `MID_JUNCTION`, `400`, `40`
+  - `MID_CORRIDOR`, `MID_JUNCTION`, `HOSPITAL_ROAD_JUNCTION`, `500`, `50`
+  - `CORRIDOR_BYPASS`, `NORTH_JUNCTION`, `HOSPITAL_ROAD_JUNCTION`, `650`, `60`
+  - `HOSPITAL_ROAD`, `HOSPITAL_ROAD_JUNCTION`, `HOSPITAL_ENTRY_JUNCTION`, `300`, `35`
+  - `HOSPITAL_ENTRY`, `HOSPITAL_ENTRY_JUNCTION`, `HOSPITAL`, `200`, `25`
+- Default simulated ambulance origin is `HOSPITAL`.
+
+**Incident point modelling**: the incident point is represented by the incident segment. A candidate route reaches one endpoint of that segment and then traverses the incident segment as the final segment. The route ends at the other endpoint. No sub-segment address precision is added.
+
+**Core records/interfaces** (create exactly these names/signatures unless a later task explicitly expands them):
+- `RoadNode(String nodeId)`.
+- `RoadSegment(String segmentId, String fromNodeId, String toNodeId, long lengthMeters, long baseTravelSeconds)`.
+- `RoadNetwork(Set<String> nodeIds, List<RoadSegment> segments)` with `Optional<RoadSegment> segment(String)`, `Set<String> endpoints(String segmentId)`, and immutable ordering.
+- `RoadConditionSnapshot(long version, LocalDateTime simulatedAt, Set<String> blockedSegmentIds, Set<String> incidentAffectedSegmentIds, Map<String, Duration> travelTimesBySegment)` with `boolean isStale(LocalDateTime now, Duration maxAge)`, `boolean isBlocked(String)`, `boolean isIncidentAffected(String)`, `Optional<Duration> travelTime(RoadSegment)`, `RoadConditionSnapshot withAdditionalIncidentSegments(Set<String>)`.
+- `ShortestPathCalculator.PathResult(List<String> segmentIds, Duration travelTime)`.
+- `RoutePlan(boolean routable, String originNodeId, String incidentSegmentId, List<String> segmentIds, Duration predictedTravelTime, RescueFailureReason reason)`.
+- `RescueRoute(String routeId, String activeEmergencyId, String originNodeId, String incidentSegmentId, List<String> segmentIds, Duration predictedTravelTime, LocalDateTime estimatedArrivalTime, LocalDateTime assignedAt, int version, long roadSnapshotVersion)`.
+- `RescueCase(String activeEmergencyId, String acceptedReportId, String incidentSegmentId, EmergencySeverity severity, LocalDateTime acceptedSimulatedAt, String originNodeId, RescueState state, RescueRoute appliedRoute, List<RescueRoute> routeHistory, LocalDateTime dispatchTime, LocalDateTime arrivalTime, EmergencyResolution resolution, RescueFailureReason lastFailureReason)` with `Optional<Duration> rescueTime()`, `withRoute(...)`, `withUnreachable(...)`, `withDispatched(...)`, `withArrival(...)`, `withResolution(...)`.
+- `EmergencyResolution(LocalDateTime resolvedAt, ResolutionOutcome outcome)`.
+- `UrgencyEntry(int rank, RescueCase rescueCase, Duration waitingTime, LocalDateTime estimatedArrivalTime)`.
+- `UrgencyOrder(List<UrgencyEntry> entries, LocalDateTime generatedAt)`.
+- `RescueAuditAction` enum: `CASE_OPENED`, `ORDER_RECOMPUTED`, `ROUTE_ASSIGNED`, `ROUTE_REPLACED`, `UNREACHABLE`, `DISPATCHED`, `ARRIVED`, `RESCUE_TIME_RECORDED`, `RESOLVED`, `FAILED`.
+- `RescueAuditEvent(String eventId, RescueAuditAction action, String activeEmergencyId, String acceptedReportId, LocalDateTime simulatedTime, Instant realTime, String actor, String outcome, String reasonDetail, Integer routeVersion)`.
+- `ActiveEmergencySource`: `List<ActiveEmergency> activeEmergencies()`.
+- `RoadConditionSource`: `RoadConditionSnapshot latest()`.
+- `RescueCaseStore`: `Optional<RescueCase> find(String activeEmergencyId)`, `List<RescueCase> all()`, `List<RescueCase> byState(RescueState state)`, `void save(RescueCase rescueCase)`.
+- `RescueAuditPort`: `void record(RescueAuditEvent event)`.
+- `Phase06ActiveEmergencyAdapter` implements `ActiveEmergencySource` by delegating to `EmergencyFacade.activeEmergencies()` and returning an immutable list.
+- `RescueCaseSyncService.sync(LocalDateTime simulatedNow, Instant realNow)` creates `UNROUTED` cases for newly seen active emergencies, does not recreate resolved cases, and audits `CASE_OPENED`.
+- `UrgencyOrderService.order(List<RescueCase> cases, LocalDateTime simulatedNow)` returns `UrgencyOrder`.
+- `RescueRoutingEngine.plan(RescueCase rescueCase, RoadConditionSnapshot snapshot, LocalDateTime simulatedNow)` returns `RoutePlan`.
+- `RescueRoutingService.refreshAll(LocalDateTime simulatedNow, Instant realNow)` applies routes/unreachable results for all non-arrived, non-resolved cases.
+- `RescueProgressService.dispatch(String activeEmergencyId, LocalDateTime simulatedNow, Instant realNow)` and `arrive(String activeEmergencyId, LocalDateTime simulatedNow, Instant realNow)`.
+- `EmergencyResolutionService.resolve(String activeEmergencyId, LocalDateTime simulatedNow, Instant realNow)`.
+- `RescueCoordinator.refresh(LocalDateTime simulatedNow, Instant realNow)`, `urgencyOrder(LocalDateTime simulatedNow)`, `dispatch(...)`, `arrive(...)`, `resolve(...)`, `Optional<RescueCase> rescueCase(String)`, `List<RescueCase> rescueCases()`.
+
+**Urgency Order comparator (exact)**:
+1. `EmergencySeverity.rank()` descending.
+2. `estimatedArrivalTime` ascending; missing ETA sorts after present ETA.
+3. `waitingTime` descending; `waitingTime = max(Duration.ZERO, Duration.between(acceptedSimulatedAt, simulatedNow))`.
+4. `acceptedSimulatedAt` ascending.
+5. `activeEmergencyId` lexicographic ascending.
+Rank starts at 1. Exclude `ARRIVED` and `RESOLVED`.
+
+**Shortest path (exact)**:
+- Dijkstra over undirected `RoadNetwork` edges using cumulative `Duration`.
+- Edge weight is `RoadConditionSnapshot.travelTime(segment)`; skip segments with no positive weight.
+- Priority order: total seconds ascending, then joined segment-ID path lexicographic ascending, then current node ID lexicographic ascending.
+- On equal total to a node, keep the lexicographically smaller path.
+- Return empty when start/end is missing or disconnected. Never loop or fabricate a segment.
+
+**Routing (exact)**:
+- Validate origin node and incident segment. If the incident segment is blocked, return `INCIDENT_SEGMENT_BLOCKED`.
+- For each endpoint of the incident segment, compute a path from origin to that endpoint excluding unavailable segments and the incident segment; append the incident segment as the final segment.
+- Total predicted travel time is path travel time plus the incident segment travel time. Choose the lower total; ties use lexicographic segment list.
+- `estimatedArrivalTime = simulatedNow.plus(predictedTravelTime)`.
+- Route version is `routeHistory.size() + 1`; route ID is `RR-<activeEmergencyId>-<version>`.
+- `RoadConditionFilter(Set<String> blockedSegmentIds, Set<String> incidentAffectedSegmentIds)` exposes `boolean isUnavailable(String segmentId)` and `Set<String> allowedForPath(Set<String> allSegmentIds, String destinationIncidentSegmentId)`; the allowed set excludes all unavailable segments plus the destination incident segment.
+- Unavailable segments are blocked segments plus incident-affected segments, excluding the destination's incident segment for its final approach only.
+- A route is invalidated when the road snapshot version changes and its path uses a newly unavailable segment. Recompute automatically; if no safe route remains, replace the applied route with an `UNREACHABLE` result while preserving route history.
+- `UNREACHABLE` is not terminal: a later snapshot that restores a safe route may return the case to `ROUTED`; `ARRIVED` and `RESOLVED` are terminal for routing updates.
+
+**Rescue Time (exact)**: `Duration.between(acceptedSimulatedAt, arrivalTime)`, never negative. It is present only after valid arrival. Dispatch and arrival require monotonic simulated time: `arrivalTime >= dispatchTime >= acceptedSimulatedAt`.
+
+**Audit privacy**: audit may contain IDs, segment IDs, route IDs, state, reason, and timestamps only. It must not contain report descriptions, protected payloads, keys, or real-dispatch claims.
+
+---
+
+## Phase 1: Setup (Shared Infrastructure)
+
+- [ ] T001 Verify/create `pom.xml` with Java 17, JUnit 5, and Surefire; keep existing Phase 06 dependencies and add nothing that changes Phase 06 behavior.
+- [ ] T002 Create package folders under `src/main/java/com/ecotwins/rescue/` and `src/test/java/com/ecotwins/rescue/`; add `package-info.java` to each main package.
+- [ ] T003 [P] Create `src/main/java/com/ecotwins/rescue/error/RescueException.java` and `RescueConfigurationException.java` extending `RuntimeException`.
+- [ ] T004 [P] Create `src/main/java/com/ecotwins/rescue/config/RescueDefaults.java` with the three constants from the assumptions.
+- [ ] T005 [P] Create `src/main/java/com/ecotwins/rescue/error/RescueFailureReason.java` with the values listed in the assumptions.
+- [ ] T006 Create `src/main/java/com/ecotwins/rescue/error/RescueRejectedException.java` with `RescueFailureReason reason()` and a message, depending on T005.
+
+---
+
+## Phase 2: Foundational (Blocking Prerequisites)
+
+**Purpose**: Domain records, road fixture, stores, source ports, audit port, and deterministic shortest-path primitive required by every story.
+
+- [ ] T007 [P] Create `src/main/java/com/ecotwins/rescue/model/RescueState.java` with `UNROUTED`, `ROUTED`, `EN_ROUTE`, `ARRIVED`, `UNREACHABLE`, `RESOLVED`.
+- [ ] T008 [P] Create `src/main/java/com/ecotwins/rescue/model/ResolutionOutcome.java` with `RESOLVED`.
+- [ ] T009 [P] Create `src/main/java/com/ecotwins/rescue/road/RoadNode.java` record with nonblank `nodeId`.
+- [ ] T010 [P] Create `src/main/java/com/ecotwins/rescue/road/RoadSegment.java` record with nonblank IDs, distinct endpoints, positive `lengthMeters`, positive `baseTravelSeconds`.
+- [ ] T011 [P] Create `src/main/java/com/ecotwins/rescue/road/RoadNetwork.java` record with immutable node/segment copies; `segment(String)`, `endpoints(String)`, and duplicate-segment rejection.
+- [ ] T012 [P] Create `src/main/java/com/ecotwins/rescue/road/RoadConditionSnapshot.java` record with defensive copies, positive travel-time validation, `isStale`, `isBlocked`, `isIncidentAffected`, `travelTime`, and `withAdditionalIncidentSegments`.
+- [ ] T013 [P] Create `src/main/java/com/ecotwins/rescue/model/RescueRoute.java` record with positive version, immutable segment list, nonnegative travel time, and route ID validation.
+- [ ] T014 [P] Create `src/main/java/com/ecotwins/rescue/routing/RoutePlan.java` record with routable/reason invariant: routable implies non-null segments/travel time and null reason; unreachable implies null route data and non-null reason.
+- [ ] T015 [P] Create `src/main/java/com/ecotwins/rescue/model/EmergencyResolution.java` record with `resolvedAt` and `ResolutionOutcome`.
+- [ ] T016 [P] Create `src/main/java/com/ecotwins/rescue/model/RescueCase.java` record with the fields/methods in the assumptions; keep route history immutable and return `Optional.empty()` from `rescueTime()` before arrival.
+- [ ] T017 [P] Create `src/main/java/com/ecotwins/rescue/priority/UrgencyEntry.java` record with rank >= 1 and the fields in the assumptions.
+- [ ] T018 [P] Create `src/main/java/com/ecotwins/rescue/priority/UrgencyOrder.java` record with an immutable entry list and generated time.
+- [ ] T019 [P] Create `src/main/java/com/ecotwins/rescue/audit/RescueAuditAction.java` enum with the values in the assumptions.
+- [ ] T020 [P] Create `src/main/java/com/ecotwins/rescue/audit/RescueAuditEvent.java` record with the fields in the assumptions; reject null action/outcome and blank IDs where required.
+- [ ] T021 [P] Create `src/main/java/com/ecotwins/rescue/audit/RescueAuditPort.java` with `void record(RescueAuditEvent event)`.
+- [ ] T022 [P] Create `src/main/java/com/ecotwins/rescue/audit/InMemoryRescueAuditPort.java` with a thread-safe append-only list and immutable `events()`.
+- [ ] T023 [P] Create `src/main/java/com/ecotwins/rescue/source/ActiveEmergencySource.java` with `List<ActiveEmergency> activeEmergencies()`.
+- [ ] T024 [P] Create `src/main/java/com/ecotwins/rescue/source/RoadConditionSource.java` with `RoadConditionSnapshot latest()`.
+- [ ] T025 [P] Create `src/main/java/com/ecotwins/rescue/source/InMemoryRoadConditionSource.java`; `update(RoadConditionSnapshot)` requires a strictly increasing version and `latest()` returns the current snapshot.
+- [ ] T026 [P] Create `src/main/java/com/ecotwins/rescue/source/RescueCaseStore.java` with the methods in the assumptions.
+- [ ] T027 [P] Create `src/main/java/com/ecotwins/rescue/source/InMemoryRescueCaseStore.java` with thread-safe insertion-ordered storage, idempotent identical saves, and conflicting same-ID state rejection.
+- [ ] T028 [P] Create `src/main/java/com/ecotwins/rescue/road/DefaultRoadNetwork.java` with exactly the nodes/segments/base values from the assumptions; expose immutable collections.
+- [ ] T029 [P] Create `src/main/java/com/ecotwins/rescue/integration/Phase06ActiveEmergencyAdapter.java` implementing `ActiveEmergencySource` via `EmergencyFacade.activeEmergencies()`; return an immutable copy.
+- [ ] T030 Create `src/main/java/com/ecotwins/rescue/source/RescueCaseSyncService.java`; create `UNROUTED` cases only for newly seen active emergencies, use `RescueDefaults.DEFAULT_AMBULANCE_ORIGIN_NODE`, never recreate `RESOLVED` cases, and audit `CASE_OPENED` without report content.
+- [ ] T031 Create `src/main/java/com/ecotwins/rescue/routing/ShortestPathCalculator.java` with `Optional<PathResult> shortestPath(RoadNetwork, String startNodeId, String endNodeId, Set<String> allowedSegmentIds, Map<String, Duration> travelTimesBySegment)` implementing the exact deterministic Dijkstra rules in the assumptions.
+- [ ] T032 [P] Create `src/test/java/com/ecotwins/rescue/support/RescueTestFixtures.java` with helpers for `ActiveEmergency`, `RescueCase`, `RescueRoute`, `RoadConditionSnapshot`, default network, fixed simulated clocks, and an audit port that can be configured to fail.
+- [ ] T033 [P] Write `src/test/java/com/ecotwins/rescue/road/RoadNetworkTest.java`; verify six fixture segments, endpoints, duplicates, unknown IDs, immutable lists, and positive base travel values.
+- [ ] T034 [P] Write `src/test/java/com/ecotwins/rescue/road/RoadConditionSnapshotTest.java`; verify defensive copies, version validation, stale boundary, blocked/incident queries, fallback to base time, invalid override rejection, and `withAdditionalIncidentSegments`.
+- [ ] T035 [P] Write `src/test/java/com/ecotwins/rescue/model/RescueCaseTest.java`; verify initial state, route history immutability, no Rescue Time before arrival, dispatch/arrival/resolution helpers, and terminal state preservation.
+- [ ] T036 [P] Write `src/test/java/com/ecotwins/rescue/source/SourceAndStoreTest.java`; verify case store save/find/by-state, identical save, conflicting save, road source version increase, and immutable results.
+- [ ] T037 [P] Write `src/test/java/com/ecotwins/rescue/routing/ShortestPathCalculatorTest.java`; verify direct route, bypass alternative, blocked allowed-set, disconnected nodes, unknown nodes, equal-time lexicographic tie-break, and no fabricated segments.
+- [ ] T038 [P] Write `src/test/java/com/ecotwins/rescue/integration/Phase06ActiveEmergencyAdapterTest.java`; verify the adapter delegates to `EmergencyFacade` and returns an immutable list without changing Phase 06 state.
+- [ ] T039 [P] Write `src/test/java/com/ecotwins/rescue/source/RescueCaseSyncServiceTest.java`; verify new cases are created once, existing cases are preserved, resolved cases are not recreated, and `CASE_OPENED` is audited.
+
+**Checkpoint**: All foundational classes compile and unit tests pass.
+
+---
+
+## Phase 3: User Story 1 - Prioritize Simultaneous Active Emergencies (Priority: P1)
+
+**Goal**: Produce the deterministic Urgency Order by severity, estimated arrival time, and waiting time.
+
+**Independent Test**: Construct several `RescueCase` values with routes/ETAs and verify ordering, tie-breaking, eligibility filtering, rank assignment, and recomputation after add/arrival/resolution.
+
+### Tests for User Story 1
+
+- [ ] T040 [P] [US1] Write `src/test/java/com/ecotwins/rescue/priority/UrgencyOrderServiceTest.java`; verify higher severity first, earlier ETA second within equal severity, and longer waiting third.
+- [ ] T041 [P] [US1] Write `src/test/java/com/ecotwins/rescue/priority/UrgencyTieBreakTest.java`; verify missing ETA sorts after present ETA, equal values use acceptance time then lexicographic emergency ID, and repeated runs are identical.
+- [ ] T042 [P] [US1] Write `src/test/java/com/ecotwins/rescue/priority/UrgencyEligibilityTest.java`; verify `UNROUTED`, `UNREACHABLE`, `ROUTED`, and `EN_ROUTE` are included, while `ARRIVED` and `RESOLVED` are excluded, each eligible emergency appears once, and ranks are contiguous from 1.
+- [ ] T043 [P] [US1] Write `src/test/java/com/ecotwins/rescue/priority/UrgencyRecomputeTest.java`; verify adding an emergency, removing an arrived emergency, and removing a resolved emergency produce the correct new order.
+
+### Implementation for User Story 1
+
+- [ ] T044 [US1] Create `src/main/java/com/ecotwins/rescue/priority/WaitingTimeCalculator.java`; `Duration since(LocalDateTime acceptedSimulatedAt, LocalDateTime simulatedNow)` returns zero when time is equal and rejects simulated time before acceptance with `TIME_INCONSISTENT`.
+- [ ] T045 [US1] Create `src/main/java/com/ecotwins/rescue/priority/UrgencyOrderService.java`; implement the exact comparator from the assumptions, compute live ETA as `simulatedNow + appliedRoute.predictedTravelTime` when a route exists, and assign ranks.
+- [ ] T046 [US1] Create `src/main/java/com/ecotwins/rescue/RescueCoordinator.java`; wire sources, store, audit, and sync service, and implement `refresh` initially as sync plus `UrgencyOrderService.order` without routing yet.
+- [ ] T047 [US1] Add `src/test/java/com/ecotwins/rescue/RescueCoordinatorOrderTest.java`; verify `refresh` opens cases and returns the same order as the order service for a fixed clock.
+
+**Checkpoint**: Urgency Order is deterministic and independently testable.
+
+---
+
+## Phase 4: User Story 2 - Automatically Assign Rescue Routes (Priority: P1)
+
+**Goal**: Automatically route each eligible emergency on the lowest predicted-travel-time path, with deterministic tie-breaking and no approval step.
+
+**Independent Test**: Route one emergency and verify origin, destination, ordered segments, predicted time, ETA, version, and automatic application. Route several emergencies with alternatives and ties and verify lowest-time deterministic selection.
+
+### Tests for User Story 2
+
+- [ ] T048 [P] [US2] Write `src/test/java/com/ecotwins/rescue/routing/RescueRoutingEngineTest.java`; verify direct route selection, origin/destination endpoints, path plus incident segment, predicted travel time, and route plan invariants.
+- [ ] T049 [P] [US2] Write `src/test/java/com/ecotwins/rescue/routing/RouteTieBreakTest.java`; verify equal-travel-time alternatives choose the lexicographically smaller segment sequence every run.
+- [ ] T050 [P] [US2] Write `src/test/java/com/ecotwins/rescue/routing/RescueRoutingServiceTest.java`; verify every eligible case receives exactly one applied route without approval, and `UNROUTED` becomes `ROUTED`.
+- [ ] T051 [P] [US2] Write `src/test/java/com/ecotwins/rescue/routing/RouteVersionTest.java`; verify first route is version 1 with ID `RR-<id>-1`, a replacement increments version, the previous route is preserved, and only one route is applied.
+- [ ] T052 [P] [US2] Write `src/test/java/com/ecotwins/rescue/routing/MultipleEmergencyRoutingTest.java`; verify several emergencies receive independent routes and one route does not replace another.
+
+### Implementation for User Story 2
+
+- [ ] T053 [US2] Create `src/main/java/com/ecotwins/rescue/routing/RescueRouteFactory.java`; `RescueRoute create(RescueCase, RoutePlan, RoadConditionSnapshot, LocalDateTime simulatedNow)` sets version/ID, assigned time, ETA, and road snapshot version.
+- [ ] T054 [US2] Create `src/main/java/com/ecotwins/rescue/routing/RescueRoutingEngine.java`; implement `plan` using `ShortestPathCalculator` for both incident endpoints, append the incident segment, choose lowest time with lexicographic tie-break, and return unreachable reasons for unknown origin/segment, invalid travel time, or no path.
+- [ ] T055 [US2] Create `src/main/java/com/ecotwins/rescue/routing/RescueRoutingService.java`; load the current snapshot, reject stale input with `STALE_INPUT`, route every non-arrived/non-resolved case, apply through `RescueRouteFactory`, preserve history, and audit `ROUTE_ASSIGNED` or `UNREACHABLE`.
+- [ ] T056 [US2] Update `src/main/java/com/ecotwins/rescue/RescueCoordinator.java` so `refresh` calls `RescueCaseSyncService` then `RescueRoutingService.refreshAll` before ordering; expose `Optional<RescueCase> rescueCase(String)`.
+- [ ] T057 [US2] Add `src/test/java/com/ecotwins/rescue/RescueCoordinatorRouteTest.java`; verify `refresh` opens and routes active emergencies and returns an order containing exactly those emergencies.
+
+**Checkpoint**: Every routable active emergency has one automatic deterministic route.
+
+---
+
+## Phase 5: User Story 3 - Avoid Blocked and Incident-Affected Segments (Priority: P1)
+
+**Goal**: Enforce safe avoidance, terminal-approach rules, automatic rerouting, and honest unreachable handling.
+
+**Independent Test**: Block non-destination segments and verify avoidance; add another emergency's incident segment to the affected set and verify avoidance; invalidate a route and verify replacement/unreachable; block the destination and verify no route or arrival.
+
+### Tests for User Story 3
+
+- [ ] T058 [P] [US3] Write `src/test/java/com/ecotwins/rescue/routing/BlockedSegmentAvoidanceTest.java`; block `MID_CORRIDOR` and verify the route uses `CORRIDOR_BYPASS` and never includes the blocked segment.
+- [ ] T059 [P] [US3] Write `src/test/java/com/ecotwins/rescue/routing/IncidentAffectedAvoidanceTest.java`; mark another emergency's incident segment affected and verify routes for other emergencies avoid it.
+- [ ] T060 [P] [US3] Write `src/test/java/com/ecotwins/rescue/routing/DestinationApproachTest.java`; verify the emergency's own incident segment appears only as the final segment, and a blocked incident segment yields `INCIDENT_SEGMENT_BLOCKED` with no route.
+- [ ] T061 [P] [US3] Write `src/test/java/com/ecotwins/rescue/routing/RerouteOnRoadChangeTest.java`; start with a route, publish a newer snapshot that blocks its path, and verify a safe replacement or unreachable result with route history preserved.
+- [ ] T062 [P] [US3] Write `src/test/java/com/ecotwins/rescue/routing/UnreachableRoutingTest.java`; disconnect origin or block every alternative and verify `UNREACHABLE`, no applied route, no ETA, and no fabricated segments.
+
+### Implementation for User Story 3
+
+- [ ] T063 [US3] Create `src/main/java/com/ecotwins/rescue/routing/RoadConditionFilter.java`; compute unavailable segments from blocked plus incident-affected sets, expose the allowed set excluding the destination incident segment, and provide `isUnavailable(String segmentId)`.
+- [ ] T064 [US3] Update `src/main/java/com/ecotwins/rescue/routing/RescueRoutingEngine.java` to use `RoadConditionFilter` in path search, reject a blocked incident segment, append the incident segment only as the final approach, and return `NO_SAFE_ROUTE`/`INVALID_TRAVEL_TIME` precisely.
+- [ ] T065 [US3] Update `src/main/java/com/ecotwins/rescue/routing/RescueRoutingService.java` to build an effective snapshot with other active emergencies' incident segments, recompute when the snapshot version changes, replace invalid routes, and mark unreachable on failure while preserving history.
+- [ ] T066 [US3] Update `src/main/java/com/ecotwins/rescue/RescueCoordinator.java` so refresh reroutes invalidated cases before ordering; ensure no arrival or Rescue Time is created by unreachable outcomes.
+- [ ] T067 [US3] Add `src/test/java/com/ecotwins/rescue/RescueCoordinatorRerouteTest.java`; publish two snapshots in one scenario and verify the coordinator applies only the latest safe route or unreachable outcome.
+
+**Checkpoint**: Routes are safe, reroute on change, and never fabricate unreachable results.
+
+---
+
+## Phase 6: User Story 4 - Track Simulated Rescue Progress and Measure Rescue Time (Priority: P1)
+
+**Goal**: Record dispatch, arrival, and Rescue Time from report acceptance with strict state/timing validation.
+
+**Independent Test**: Dispatch a routed emergency, arrive it, verify Rescue Time = arrival minus acceptance, verify unresolved cases have no final time, and verify invalid/duplicate arrivals.
+
+### Tests for User Story 4
+
+- [ ] T068 [P] [US4] Write `src/test/java/com/ecotwins/rescue/progress/RescueProgressServiceTest.java`; verify routed->en-route->arrived transitions, dispatch time, arrival time, and Rescue Time.
+- [ ] T069 [P] [US4] Write `src/test/java/com/ecotwins/rescue/progress/RescueTimeCalculatorTest.java`; verify zero-duration, positive-duration, pre-arrival empty, and negative-time rejection.
+- [ ] T070 [P] [US4] Write `src/test/java/com/ecotwins/rescue/progress/ArrivalValidationTest.java`; reject arrival for unrouted, not-dispatched, resolved, arrival-before-dispatch, and arrival-before-acceptance cases with state unchanged.
+- [ ] T071 [P] [US4] Write `src/test/java/com/ecotwins/rescue/progress/DuplicateArrivalTest.java`; submit arrival twice and verify one effective arrival, unchanged Rescue Time, and exactly one arrival audit.
+
+### Implementation for User Story 4
+
+- [ ] T072 [US4] Create `src/main/java/com/ecotwins/rescue/progress/RescueTimeCalculator.java`; `Optional<Duration> rescueTime(RescueCase)` and `Duration between(LocalDateTime accepted, LocalDateTime arrived)` with negative-duration rejection.
+- [ ] T073 [US4] Create `src/main/java/com/ecotwins/rescue/progress/RescueStateGuard.java`; provide `requireDispatchable`, `requireArrivable`, and `requireResolvable` throwing `RescueRejectedException` with the exact failure reasons.
+- [ ] T074 [US4] Create `src/main/java/com/ecotwins/rescue/progress/RescueProgressService.java`; implement `dispatch` as `ROUTED`->`EN_ROUTE` with dispatch time and audit `DISPATCHED`, and make repeated dispatch of an already en-route case idempotent.
+- [ ] T075 [US4] Extend `src/main/java/com/ecotwins/rescue/progress/RescueProgressService.java` with `arrive`; require `EN_ROUTE`, applied route, dispatch time, monotonic simulated times, set `ARRIVED`, and audit `ARRIVED` plus `RESCUE_TIME_RECORDED` without sensitive content.
+- [ ] T076 [US4] Update `src/main/java/com/ecotwins/rescue/RescueCoordinator.java` with `dispatch` and `arrive` delegates; expose rescue cases and ensure arrived cases leave the Urgency Order.
+- [ ] T077 [US4] Add `src/test/java/com/ecotwins/rescue/RescueCoordinatorProgressTest.java`; verify refresh->dispatch->arrive through the public coordinator, rescue service result, and order exclusion after arrival.
+
+**Checkpoint**: Dispatch, arrival, and Rescue Time are correct and idempotent.
+
+---
+
+## Phase 7: User Story 5 - Resolve Emergencies and Maintain the Urgency Order (Priority: P2)
+
+**Goal**: Resolve only arrived emergencies, preserve history and Rescue Time, and remove resolved emergencies from the order.
+
+**Independent Test**: Resolve an arrived emergency and verify `RESOLVED`, audit, order removal, preserved route/arrival/Rescue Time. Verify non-arrived, duplicate, and conflicting resolutions.
+
+### Tests for User Story 5
+
+- [ ] T078 [P] [US5] Write `src/test/java/com/ecotwins/rescue/resolution/EmergencyResolutionServiceTest.java`; verify arrived->resolved, resolution time/outcome, and audit.
+- [ ] T079 [P] [US5] Write `src/test/java/com/ecotwins/rescue/resolution/ResolutionOrderTest.java`; verify resolved emergencies are excluded and the relative order of remaining emergencies is unchanged.
+- [ ] T080 [P] [US5] Write `src/test/java/com/ecotwins/rescue/resolution/InvalidResolutionTest.java`; reject resolution for unrouted, routed, en-route, unreachable, and missing cases; for already-resolved, verify `ALREADY_RESOLVED` is reported and the first outcome/history stay unchanged.
+- [ ] T081 [P] [US5] Write `src/test/java/com/ecotwins/rescue/resolution/ResolutionHistoryTest.java`; verify a duplicate resolution is rejected without changing the first resolution, accepted report, route history, arrival, or Rescue Time.
+
+### Implementation for User Story 5
+
+- [ ] T082 [US5] Create `src/main/java/com/ecotwins/rescue/resolution/EmergencyResolutionService.java`; require `ARRIVED` and no existing resolution via `RescueStateGuard`, set `RESOLVED` with `ResolutionOutcome.RESOLVED`, audit `RESOLVED`, and reject a repeat with `ALREADY_RESOLVED` without mutating the case.
+- [ ] T083 [US5] Update `src/main/java/com/ecotwins/rescue/priority/UrgencyOrderService.java` to exclude `ARRIVED` and `RESOLVED` explicitly and add tests for both exclusions.
+- [ ] T084 [US5] Update `src/main/java/com/ecotwins/rescue/RescueCoordinator.java` with `resolve`, keep terminal cases accessible via `rescueCase`, and verify no new route is assigned after resolution.
+- [ ] T085 [US5] Add `src/test/java/com/ecotwins/rescue/RescueCoordinatorResolutionTest.java`; verify resolution through the coordinator removes the case from the next order and preserves its history.
+
+**Checkpoint**: Resolution is terminal, auditable, and order-safe.
+
+---
+
+## Phase 8: User Story 6 - Audit and Reproduce Prioritization and Rescue Decisions (Priority: P2)
+
+**Goal**: Complete audit coverage, redaction, reproducibility, and boundary protection.
+
+**Independent Test**: Run the same scenario twice with identical inputs/time and compare orders/routes/arrivals/Rescue Times; inspect audit for every stage; verify no sensitive content and no rescue assignment from non-report sources.
+
+### Tests for User Story 6
+
+- [ ] T086 [P] [US6] Write `src/test/java/com/ecotwins/rescue/audit/RescueAuditServiceTest.java`; verify actions for opened, order recomputed, assigned/replaced route, unreachable, dispatched, arrived, rescue-time, resolved, and failed operations.
+- [ ] T087 [P] [US6] Write `src/test/java/com/ecotwins/rescue/audit/AuditRedactionTest.java`; verify audit records and captured logs contain no report description, protected payload, private key, or real-dispatch claim.
+- [ ] T088 [P] [US6] Write `src/test/java/com/ecotwins/rescue/ReproducibilityTest.java`; run identical scenarios twice with fresh stores and fixed clocks and compare order, route segment lists, versions, arrival times, and Rescue Time values.
+- [ ] T089 [P] [US6] Write `src/test/java/com/ecotwins/rescue/boundary/NoRescueFromTrafficTest.java`; verify no rescue case or route is created from forecast, traffic, sensor, congestion, Proposal, or Signal Command shaped inputs, and document compile-time separation where no input path exists.
+- [ ] T090 [P] [US6] Write `src/test/java/com/ecotwins/rescue/audit/OrderAuditTest.java`; verify every order generation records the ordered emergency IDs, ranks, and generation time without sensitive content.
+
+### Implementation for User Story 6
+
+- [ ] T091 [US6] Create `src/main/java/com/ecotwins/rescue/audit/RescueAuditService.java`; centralize event construction, deterministic IDs (`<action>-<activeEmergencyId>-<sequence>`), and redacted `reasonDetail`.
+- [ ] T092 [US6] Create `src/main/java/com/ecotwins/rescue/integration/Phase02RescueAuditAdapter.java` implementing `RescueAuditPort`; map events to Phase 02 `AuditLogger`/`AuditRecord` without payloads, keys, or descriptions.
+- [ ] T093 [US6] Wire `RescueAuditService` into `src/main/java/com/ecotwins/rescue/routing/RescueRoutingService.java` for route assignment, replacement, unreachable, and failures.
+- [ ] T094 [US6] Wire `RescueAuditService` into `src/main/java/com/ecotwins/rescue/progress/RescueProgressService.java` and `src/main/java/com/ecotwins/rescue/resolution/EmergencyResolutionService.java` for dispatch, arrival, Rescue Time, resolution, and failures.
+- [ ] T095 [US6] Update `src/main/java/com/ecotwins/rescue/RescueCoordinator.java` to audit order recomputation and case opening exactly once per refresh/change.
+- [ ] T096 [US6] Add `src/test/java/com/ecotwins/rescue/audit/AuditFailureTest.java`; configure the audit port to fail and verify the state-changing operation fails closed or is explicitly reported as unaudited without silently succeeding.
+- [ ] T097 [US6] Add `src/test/java/com/ecotwins/rescue/audit/AuditCompletenessTest.java`; assert every required FR-049/FR-050 stage produces a traceable event with emergency, action, outcome, simulated time, and reason where applicable.
+
+**Checkpoint**: Audit, privacy, reproducibility, and boundaries are proven.
+
+---
+
+## Phase 9: Polish & Cross-Cutting Concerns
+
+- [ ] T098 [P] Create `docs/rescue-prioritization-routing.md` documenting the ordering keys, route selection, avoidance/terminal-approach rule, unreachable handling, Rescue Time definition, resolution, simulation labels, and Phase 08 boundary.
+- [ ] T099 [P] Add `src/test/java/com/ecotwins/rescue/config/RescueDefaultsTest.java`; verify default origin, stale-input window, minimum travel seconds, and that services use the values.
+- [ ] T100 Write `src/test/java/com/ecotwins/rescue/RescueEndToEndTest.java` covering institutional/driver style active emergencies, multiple simultaneous cases, routing, reroute, dispatch, arrival, Rescue Time, resolution, and audit.
+- [ ] T101 Add `src/test/java/com/ecotwins/rescue/RescuePerformanceTest.java`; create 20 simultaneous active emergencies and verify the order plus route or unreachable outcome for each completes within 2 seconds locally with deterministic results.
+- [ ] T102 Add `src/test/java/com/ecotwins/rescue/ReproducibilitySuiteTest.java`; run the full deterministic suite twice with fixed clocks and compare results; require no randomness in domain services.
+- [ ] T103 Add `src/test/java/com/ecotwins/rescue/StaleInputTest.java`; verify stale snapshots, missing travel times, unavailable sources, unknown segments, missing origins, and backward simulated time are rejected with the exact reasons and no state mutation.
+- [ ] T104 Harden `src/main/java/com/ecotwins/rescue/RescueCoordinator.java` and `src/main/java/com/ecotwins/rescue/source/RescueCaseSyncService.java` so missing/stale inputs fail closed, resolved cases never reopen, and source failures do not create partial cases.
+- [ ] T105 Harden `src/main/java/com/ecotwins/rescue/routing/RescueRoutingService.java` for duplicate refresh calls, unchanged routes, and repeated unreachable results; ensure audit and route history are not duplicated unnecessarily.
+- [ ] T106 Run `mvn -q test` from repository root; fix all failures without weakening assertions.
+- [ ] T107 Run `mvn -q -DskipTests package` and verify Phase 06/Phase 02 imports are confined to `integration` adapters and public types.
+- [ ] T108 Review FR-001..FR-056 and SC-001..SC-018 against tests; add missing tests, confirm no Phase 05/06/08 scope was introduced, and validate every task format/path/ID.
+
+---
+
+## Dependencies & Execution Order
+
+### Phase Dependencies
+
+- **Setup (T001-T006)** blocks all later phases.
+- **Foundational (T007-T039)** blocks all user stories; no story work starts before the domain model, fixture, stores, source ports, and shortest-path primitive compile.
+- **US1 (T040-T047)** is independent and delivers ordering; it blocks the coordinator-based flows in later stories.
+- **US2 (T048-T057)** depends on US1 for the coordinator/order loop; it blocks US3, US4, and US5.
+- **US3 (T058-T067)** depends on US2; it hardens routing with avoidance and rerouting.
+- **US4 (T068-T077)** depends on US2; it can run in parallel with US3 after US2.
+- **US5 (T078-T085)** depends on US4; resolution requires arrival and Rescue Time.
+- **US6 (T086-T097)** depends on US1-US5 for complete audit/reproducibility coverage; adapter work can start after US2.
+- **Polish (T098-T108)** after all desired stories.
+
+### MVP
+
+- **MVP = T001-T077** (Setup + Foundational + US1 + US2 + US3 + US4). This delivers deterministic prioritization, automatic safe routing with reroute/unreachable handling, and Rescue Time measurement.
+- **Full Phase 07 = T001-T108**, including resolution and audit/reproducibility.
+
+### Parallel Opportunities
+
+- Setup `[P]` tasks T003-T005 can run together; T006 depends on T005.
+- Foundational records T007-T029 are largely parallel; T030 depends on T016/T023/T026/T029, T031 depends on T010/T011, and tests T032-T039 can be written in parallel after their targets exist.
+- US1 tests T040-T043 can be written in parallel; T044-T046 are sequential.
+- US2 tests T048-T052 can be written in parallel; T053-T055 are sequential, then T056-T057.
+- US3 tests T058-T062 can be written in parallel; T063-T066 are sequential, then T067.
+- US4 tests T068-T071 can be written in parallel; T072-T075 are sequential, then T076-T077.
+- US5 tests T078-T081 can be written in parallel; T082-T084 are sequential, then T085.
+- US6 tests T086-T090 can be written in parallel; T091-T092 are mostly parallel, then T093-T097 sequential.
+
+### Implementation Strategy
+
+1. Complete Setup and Foundational checkpoints; run `mvn -q test`.
+2. Deliver US1 ordering, then US2 routing.
+3. Deliver US3 avoidance/reroute and US4 progress/Rescue Time as the MVP.
+4. Add US5 resolution, then US6 audit/reproducibility.
+5. Finish Polish, full-suite verification, and scope/traceability review.
