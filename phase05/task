@@ -1,0 +1,448 @@
+---
+description: "Task list for Forecasting & Intelligent Traffic Control"
+---
+
+# Tasks: Forecasting & Intelligent Traffic Control
+
+**Feature**: `specs/004-forecasting-traffic-control/spec.md`
+
+**Input**: Design documents from `specs/004-forecasting-traffic-control/`
+
+**Prerequisites**: `spec.md` is available. The feature directory has no `plan.md`, `data-model.md`, `contracts/`, or `research.md`; `.specify/scripts/bash/setup-tasks.sh --json` therefore cannot resolve a feature plan and reports `plan.md not found`. The root `plan.md` supplies the Phase 05 scope. These tasks embed explicit implementation assumptions so a lower-cost model can execute them without guessing. If `/speckit.plan` is later run and contradicts these assumptions, regenerate this file.
+
+**Tests**: Included because Constitution Principle X requires automated tests for domain state transitions, reproducible forecasts, security boundaries, Administrator approval, command authorization, and baseline evaluation.
+
+**Hard prerequisites from earlier phases**:
+- **Phase 01** provides road geometry, segment identities, Signals, and the Baseline Signal Plan. No Phase 01 implementation exists in this repository yet, so this task set includes a deterministic in-memory corridor and baseline fixture. Replace the fixture with a Phase 01 adapter later without changing Phase 05 semantics.
+- **Phase 02** (`specs/001-crypto-sender-management/tasks.md`) provides `com.ecotwins.security`. Administrator decisions and Signal Commands are consumed through isolation adapters. Do not implement cryptography here.
+- **Phase 03** (`specs/002-demo-feed-traffic-simulation/tasks.md`) provides `HistoricalProfile`, `SensorReading`, and authenticated readings. Adapt them into Phase 05 input records; never mark an unverified reading as verified.
+- **Phase 04** (`specs/003-digital-twin-emissions/tasks.md`) provides the Digital Twin state and metrics. Adapt its authenticated readings/state into Phase 05 input records; do not duplicate twin calculations beyond what forecasting needs.
+
+## Implementation Assumptions (until `plan.md` exists)
+
+- **Language/runtime**: Java 17, Maven, extending the existing single-module project.
+- **Dependencies**: JUnit 5.10.x, Jackson Databind 2.17.x, `jackson-datatype-jsr310` 2.17.x, Maven Surefire 3.2.x. No forecasting, routing, or web framework.
+- **Base packages**: `com.ecotwins.forecast` for prediction and Predicted Events; `com.ecotwins.control` for Proposals, approval, Signal Commands, baseline comparison, and audit. Main sources use `src/main/java/...`; tests use `src/test/java/...`.
+- **Time**: simulated time is `java.time.LocalDateTime`, wall-clock independent. Cryptographic timestamps are `java.time.Instant` in UTC.
+- **Corridor fixture**: main chain `GATE_NORTH` (400 m, 40 kph) → `CAMPUS_ROAD` (600 m, 50) → `MID_CORRIDOR` (700 m, 60) → `HOSPITAL_ROAD` (500 m, 50) → `HOSPITAL_ENTRY` (300 m, 30), plus a parallel `CORRIDOR_BYPASS` (2,500 m, 45 kph) from `GATE_NORTH` to `HOSPITAL_ENTRY` so alternative-route Proposals have a feasible path around interior event segments. Signals are at `GATE_NORTH`, `MID_CORRIDOR`, and `HOSPITAL_ENTRY`.
+- **Baseline fixture**: fixed-time, no ambulance priority. `GATE_NORTH` green 30 s / yellow 3 s / red 27 s; `MID_CORRIDOR` 35 / 3 / 22; `HOSPITAL_ENTRY` 25 / 3 / 32. Cycle is 60 s for every Signal.
+- **Forecast defaults**: default horizon 30 minutes; allowed 5–120 minutes; recent window 10 minutes; stale-after 3 minutes; expected readings per window 10; recent-reading weight `0.60`; jam density `120.0` vehicles/km; speed congestion factor `0.80`; vehicle-space capacity `7.0` m/vehicle.
+- **Demand adjustment**: `recentDemand = sum(vehicleCount) / sum(windowDurationHours)` over recent observations. If recent observations exist, `adjustedDemand = 0.60 * recentDemand + 0.40 * profileDemand`; otherwise use `profileDemand`. `capacityPerHour = max(1.0, floor(lengthMeters / 7.0) * speedLimitKph / max(lengthKm, 0.001))`; `demandRatio = clamp(adjustedDemand / capacityPerHour, 0.0, 1.0)`.
+- **Forecast formulas**: `predictedDensity = demandRatio * 120.0`; `predictedSpeed = blocked ? 0.0 : speedLimitKph * (1.0 - 0.80 * demandRatio)`; `predictedVehicleCount = round(predictedDensity * lengthKm)`. Clamp speed to `[0, speedLimitKph]` and density to `[0, 120.0]`.
+- **Congestion classification**: use the Phase 04 thresholds. Blocked → `BLOCKED`; zero vehicles → `FREE_FLOW`. Speed ratio (`predictedSpeed / max(speedLimitKph, 1.0)`) `< 0.35` → `HEAVY`, `< 0.60` → `MODERATE`, `< 0.85` → `LIGHT`, otherwise `FREE_FLOW`. Density `>= 80` → `HEAVY`, `>= 40` → `MODERATE`, `>= 20` → `LIGHT`. Use the worse of the two. Severity is `FREE_FLOW=0, LIGHT=1, MODERATE=2, HEAVY=3, BLOCKED=4`.
+- **Blockage prediction**: predict blockage when the latest recent observation is blocked, or when `demandRatio >= 1.0` and `predictedDensity >= 110.0`. A simulated collision/blockage that appears as a blocked reading may therefore produce a blockage forecast. Speeding never contributes; no speeding field exists in forecast inputs.
+- **Confidence**: `coverage = min(1.0, recentObservationCount / 10.0)`; `ageRatio = min(1.0, ageOfLatestObservation / 3 minutes)`; `score = 0.60 * coverage + 0.40 * (1.0 - ageRatio)`. `HIGH` if score ≥ 0.75, `MEDIUM` if ≥ 0.45, otherwise `LOW`. No observations → `LOW`; no profile and no observations → `UNAVAILABLE`.
+- **Forecast identity**: `forecastId = "FC-" + first 16 hex chars of SHA-256(requestId + "|" + simulatedStart + "|" + horizonSeconds + "|" + sorted segment IDs + "|" + inputDigest)`. Inputs and outputs must be deterministic.
+- **Predicted Event rules**: create `CONGESTION` when predicted congestion severity is at least `MODERATE` and the segment is not predicted blocked; create `ROAD_BLOCKAGE` when predicted blocked. No event for `FREE_FLOW` or `LIGHT`. Onset = horizon start; endsAt = horizon end; duration = horizon. Dedup key is `type + "|" + segmentId + "|" + onset + "|" + endsAt`. Event ID is `"PE-" + first 16 hex chars of SHA-256(dedupKey)`. A newer event with the same key supersedes an older `PREDICTED` event. Events expire when simulated now is at or after `endsAt`.
+- **Proposal rules**: generate an alternative-route Proposal when a path exists from corridor entry to corridor exit that avoids the event segment; generate a signal-timing Proposal when the event segment or its downstream path has a Signal. Alternative-route cost is `lengthMeters / speedLimitKph`; ties are broken by lexicographic segment ID. Signal timing uses `newGreen = clamp(round(oldGreen * 1.20), 10, 60)`, keeps yellow, sets `red = cycle - newGreen - yellow`; if `red < 5`, reduce green to `cycle - yellow - 5`; if still invalid, skip the signal Proposal.
+- **Proposal identity**: `proposalId = "PROP-" + eventId + "-" + type`; initial `version = 1`; canonical content hash is SHA-256 over the ordered fields `proposalId|version|eventId|type|validityStart|validityEnd|affectedSegments|affectedSignals|recommendedAction|rationale|expectedEffect|baselinePlanId|baselineMetrics|proposedMetrics`. `Proposal.withState(...)` and `withVersion(...)` exist; state changes do not change `contentHash`, content changes require a new version and hash.
+- **Proposal validity**: validity starts at the simulated time the Proposals are generated and ends at the Predicted Event `endsAt`, capped at 120 minutes. Expired Proposals cannot be approved or turned into commands.
+- **Baseline metrics**: `averageDelaySeconds = max(0, cycleSeconds - greenSeconds) * 0.5` for signal Proposals; for route Proposals use the route's estimated travel time. `TrafficControlMetrics` also carries predicted average speed, congestion severity, estimated CO₂ grams when supplied by Phase 04, total vehicles, and a `simulated` flag. `BaselineComparison` includes baseline, proposed, delta maps, assumptions, baseline plan ID, and `improved` (true when delay or travel time decreases).
+- **Administrator decisions**: use Phase 02 `AdministratorDecision` with `subjectId = proposalId`; attributes MUST include `proposalId`, `proposalVersion`, `contentHash`, and `decisionType` (`APPROVE` or `REJECT`). A decision is accepted only if Phase 02 verification accepts it and the attributes exactly match the Proposal. First accepted decision for a pending Proposal wins; later conflicting decisions are rejected without changing state. Decisions outside Phase 02 freshness and replay rules are rejected.
+- **Signal Commands**: a command is issued only for an `APPROVED` Proposal with an accepted decision, inside proposal and command validity. The command targets the `SignalTimingPlan` Signal and references the decision ID. Phase 02 `SignalController` must verify the decision before creating the signed command. Phase 02 `SignalCommandVerifier` and `Signal`/`SimulatedSignal` must verify before state changes. Rejections never mutate Signal state.
+- **Audit**: use a Phase 05 `ControlAuditEvent` and `ControlAuditPort`; the adapter maps to Phase 02 `AuditRecord` and `AuditLogger`. Record forecast, event, Proposal, decision, command, verification, rejection, and outcome. Never include payload bytes, signatures, keys, or plaintext sensitive details.
+- **Scope**: Build the forecasting and traffic-control workflow only. Do not implement Emergency Reports, Active Emergencies, Rescue Routes, emergency priority, a dedicated presentation page, or the Phase 08 dashboard. Do not add UI controls in this feature.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: Can run in parallel (different files, no dependency on an incomplete task)
+- **[Story]**: `[US1]` … `[US7]` for user-story phases only
+- Every task includes an exact file path
+
+## Path Conventions
+
+- Single Maven project: `src/main/java/...`, `src/test/java/...`, `pom.xml`
+- Documentation: `docs/`
+
+---
+
+## Phase 1: Setup (Shared Infrastructure)
+
+**Purpose**: Extend the existing Maven project and create shared configuration/error types.
+
+- [ ] T001 Confirm or create `pom.xml` at repository root with Java 17, JUnit 5.10.x, Jackson Databind 2.17.x, `jackson-datatype-jsr310` 2.17.x, Surefire 3.2.x, and UTF-8; if Phases 01–04 already created it, only add missing dependencies and do not remove existing dependencies.
+- [ ] T002 Create the package tree under `src/main/java/com/ecotwins/forecast/{config,error,model,profile,integration,engine,event}` and `src/main/java/com/ecotwins/control/{config,error,model,proposal,approval,signal,baseline,audit,integration}` plus the matching trees under `src/test/java/com/ecotwins/`.
+- [ ] T003 [P] Create `ForecastException`, `ForecastConfigurationException`, and `ForecastUnavailableException` in `src/main/java/com/ecotwins/forecast/error/ForecastException.java`, `src/main/java/com/ecotwins/forecast/error/ForecastConfigurationException.java`, and `src/main/java/com/ecotwins/forecast/error/ForecastUnavailableException.java`; extend `RuntimeException`, include `String` and `String, Throwable` constructors, and use `ForecastUnavailableException` for an explicit unavailable forecast result.
+- [ ] T004 [P] Create `ControlException`, `ControlConfigurationException`, and `CommandRejectedException` in `src/main/java/com/ecotwins/control/error/ControlException.java`, `src/main/java/com/ecotwins/control/error/ControlConfigurationException.java`, and `src/main/java/com/ecotwins/control/error/CommandRejectedException.java`; extend `RuntimeException` and include `String` and `String, Throwable` constructors.
+- [ ] T005 [P] Create `ForecastDefaults` in `src/main/java/com/ecotwins/forecast/config/ForecastDefaults.java` with constants: `Duration DEFAULT_HORIZON = Duration.ofMinutes(30)`, `Duration MIN_HORIZON = Duration.ofMinutes(5)`, `Duration MAX_HORIZON = Duration.ofMinutes(120)`, `Duration RECENT_WINDOW = Duration.ofMinutes(10)`, `Duration STALE_AFTER = Duration.ofMinutes(3)`, `int EXPECTED_READINGS_PER_WINDOW = 10`, `double RECENT_WEIGHT = 0.60`, `double JAM_DENSITY_VEHICLES_PER_KM = 120.0`, `double SPEED_CONGESTION_FACTOR = 0.80`, `double VEHICLE_SPACE_METERS = 7.0`, `double CONGESTION_EVENT_THRESHOLD_SEVERITY = 2.0`, `double BLOCKAGE_DENSITY_THRESHOLD = 110.0`, `double CONFIDENCE_HIGH = 0.75`, and `double CONFIDENCE_MEDIUM = 0.45`.
+- [ ] T006 [P] Create `ControlDefaults` in `src/main/java/com/ecotwins/control/config/ControlDefaults.java` with constants: `Duration PROPOSAL_MAX_VALIDITY = Duration.ofMinutes(120)`, `Duration COMMAND_VALIDITY = Duration.ofMinutes(5)`, `double SIGNAL_GREEN_EXTENSION_FACTOR = 0.20`, `int MIN_GREEN_SECONDS = 10`, `int MAX_GREEN_SECONDS = 60`, `int MIN_RED_SECONDS = 5`, `double BASELINE_DELAY_FACTOR = 0.50`, and `String SIMULATED_LABEL = "SIMULATED"`.
+
+---
+
+## Phase 2: Foundational (Blocking Prerequisites)
+
+**Purpose**: Shared road/profile/forecast/event/Proposal/decision/command/audit domain models and deterministic fixtures required by every user story.
+
+**⚠️ CRITICAL**: No user-story work can begin until this phase is complete.
+
+- [ ] T007 [P] Create `PredictedCongestionLevel` enum in `src/main/java/com/ecotwins/forecast/model/PredictedCongestionLevel.java` with `FREE_FLOW`, `LIGHT`, `MODERATE`, `HEAVY`, `BLOCKED`; add `int severity()` returning `0..4` and `boolean isWorseThan(PredictedCongestionLevel other)` (FR-004, FR-012).
+- [ ] T008 [P] Create `ForecastConfidence` enum in `src/main/java/com/ecotwins/forecast/model/ForecastConfidence.java` with `HIGH`, `MEDIUM`, `LOW`, `UNAVAILABLE`; add `int rank()` and `boolean isAtLeast(ForecastConfidence other)` where `HIGH > MEDIUM > LOW > UNAVAILABLE` (FR-007).
+- [ ] T009 [P] Create `ForecastStatus` enum in `src/main/java/com/ecotwins/forecast/model/ForecastStatus.java` with `AVAILABLE` and `UNAVAILABLE` (FR-007).
+- [ ] T010 Create `ForecastHorizon` record in `src/main/java/com/ecotwins/forecast/model/ForecastHorizon.java` with `Duration duration`; validate non-null duration in `[5,120]` minutes; expose `LocalDateTime startAt(LocalDateTime requestTime)`, `LocalDateTime endAt(LocalDateTime requestTime)`, and `boolean overlaps(ForecastHorizon other, LocalDateTime requestTime)` (FR-003).
+- [ ] T011 Create `ForecastRoadSegment` record in `src/main/java/com/ecotwins/forecast/integration/ForecastRoadSegment.java` with non-blank `segmentId`, positive finite `lengthMeters`, positive finite `speedLimitKph`, non-blank `startJunctionId`, non-blank `endJunctionId`, and `List<String> downstreamSegmentIds` that is non-null, contains no blank entries, and contains no self-reference (FR-001, FR-005).
+- [ ] T012 Create `ForecastRoadNetworkPort` interface in `src/main/java/com/ecotwins/forecast/integration/ForecastRoadNetworkPort.java` with `List<ForecastRoadSegment> segments()`, `Optional<ForecastRoadSegment> findSegment(String segmentId)`, `List<ForecastRoadSegment> downstreamSegments(String segmentId)`, `double totalLengthKm()`, `Optional<String> signalForSegment(String segmentId)`, and `String corridorEntrySegmentId()` / `String corridorExitSegmentId()` (FR-004, FR-005).
+- [ ] T013 Create `DefaultForecastRoadNetwork` in `src/main/java/com/ecotwins/forecast/integration/DefaultForecastRoadNetwork.java` implementing `ForecastRoadNetworkPort` with the main chain, `CORRIDOR_BYPASS`, and Signal assignments from the assumptions; expose `static ForecastRoadNetworkPort create()` and use `GATE_NORTH` as entry and `HOSPITAL_ENTRY` as exit (depends on T011–T012; FR-004–FR-005).
+- [ ] T014 Create `SignalTiming` record in `src/main/java/com/ecotwins/control/model/SignalTiming.java` with non-blank `signalId`, non-blank `phaseId`, `int greenSeconds`, `int yellowSeconds`, `int redSeconds`; validate all values are positive and expose `int cycleSeconds()` returning their sum (FR-020, FR-037, FR-044).
+- [ ] T015 Create `BaselineSignalPlan` record in `src/main/java/com/ecotwins/control/model/BaselineSignalPlan.java` with non-blank `planId`, non-null `Map<String,SignalTiming> timingsBySignal`, and `boolean fixedTimeWithoutAmbulancePriority`; validate every map key equals its timing's `signalId`, every timing uses the same cycle, and the flag is `true` (FR-021, FR-044).
+- [ ] T016 Create `DefaultBaselineSignalPlan` in `src/main/java/com/ecotwins/control/model/DefaultBaselineSignalPlan.java` with `static BaselineSignalPlan create()` using the fixture timings from the assumptions (depends on T014–T015; FR-021, FR-044).
+- [ ] T017 [P] Create `HistoricalDemandPoint` record in `src/main/java/com/ecotwins/forecast/profile/HistoricalDemandPoint.java` with non-blank `profileId`, non-blank `segmentId`, `LocalDateTime simulatedTime`, and non-negative finite `demandVehiclesPerHour` (FR-001, FR-006).
+- [ ] T018 [P] Create `RecentTrafficObservation` record in `src/main/java/com/ecotwins/forecast/model/RecentTrafficObservation.java` with `observationId`, `segmentId`, `LocalDateTime simulatedTimestamp`, `windowStart`, `windowEnd`, `int vehicleCount`, `double averageSpeedKph`, `double densityVehiclesPerKm`, `boolean blocked`, `boolean simulated`, and `boolean verified`; validate non-blank IDs, `windowStart < windowEnd`, non-negative values, and expose `Duration windowDuration()` (FR-001–FR-002, FR-005).
+- [ ] T019 Create `ForecastInputSource` interface in `src/main/java/com/ecotwins/forecast/integration/ForecastInputSource.java` with `List<RecentTrafficObservation> recentObservations(String segmentId, LocalDateTime from, LocalDateTime to)`, `Optional<RecentTrafficObservation> latestObservation(String segmentId)`, `Optional<HistoricalDemandPoint> profileDemand(String segmentId, LocalDateTime at)`, and `LocalDateTime currentSimulatedTime()` (FR-001–FR-002, FR-010).
+- [ ] T020 Create `InMemoryForecastInputSource` in `src/main/java/com/ecotwins/forecast/integration/InMemoryForecastInputSource.java` implementing `ForecastInputSource`; add `void offerVerified(RecentTrafficObservation observation)` that rejects `verified == false` or `simulated == false`, `void offerProfile(HistoricalDemandPoint point)`, `void advanceTimeTo(LocalDateTime time)`, and deterministic insertion-order storage (depends on T017–T019; FR-001–FR-002).
+- [ ] T021 Create `ForecastRequest` record in `src/main/java/com/ecotwins/forecast/model/ForecastRequest.java` with non-blank `requestId`, `LocalDateTime simulatedRequestTime`, `ForecastHorizon horizon`, and non-empty `List<String> segmentIds` with no blanks/duplicates (depends on T010; FR-003–FR-004).
+- [ ] T022 Create `SegmentTrafficForecast` record in `src/main/java/com/ecotwins/forecast/model/SegmentTrafficForecast.java` with `segmentId`, `int predictedVehicleCount`, `double predictedAverageSpeedKph`, `double predictedDensityVehiclesPerKm`, `PredictedCongestionLevel predictedCongestion`, `boolean predictedBlocked`, and `ForecastConfidence confidence`; validate non-negative finite values (depends on T007–T008; FR-004–FR-005, FR-007).
+- [ ] T023 Create `CorridorTrafficForecast` record in `src/main/java/com/ecotwins/forecast/model/CorridorTrafficForecast.java` with non-blank `corridorId`, `int totalVehicles`, `double averageSpeedKph`, `double averageDensityVehiclesPerKm`, `PredictedCongestionLevel worstCongestion`, `int blockedSegments`, `ForecastConfidence confidence`, and `List<SegmentTrafficForecast> segments`; validate that the segment list is non-empty and contains no duplicate segment IDs (depends on T022; FR-004–FR-005).
+- [ ] T024 Create `TrafficForecast` record in `src/main/java/com/ecotwins/forecast/model/TrafficForecast.java` with `forecastId`, `ForecastRequest request`, `LocalDateTime simulatedStart`, `LocalDateTime simulatedEnd`, `ForecastStatus status`, `ForecastConfidence confidence`, `CorridorTrafficForecast corridor`, `List<String> inputObservationIds`, and `String label` fixed to `"SIMULATED_FORECAST"`; validate non-null components and `label` (depends on T021–T023; FR-003–FR-004, FR-008–FR-009).
+- [ ] T025 [P] Create `PredictedEventType` enum in `src/main/java/com/ecotwins/forecast/event/PredictedEventType.java` with `CONGESTION` and `ROAD_BLOCKAGE` only (FR-013–FR-015).
+- [ ] T026 [P] Create `PredictedEventState` enum in `src/main/java/com/ecotwins/forecast/event/PredictedEventState.java` with `PREDICTED`, `EXPIRED`, `SUPERSEDED`, and `CLOSED` (FR-017–FR-018).
+- [ ] T027 Create `PredictedEvent` record in `src/main/java/com/ecotwins/forecast/event/PredictedEvent.java` with `eventId`, `eventType`, `segmentId`, `corridorId`, `LocalDateTime predictedOnset`, `LocalDateTime predictedEnd`, `PredictedCongestionLevel severity`, `ForecastConfidence confidence`, `ForecastHorizon horizon`, `PredictedEventState state`, `String sourceForecastId`, and `int version`; validate onset < end, non-blank IDs, and `state`/`version` (depends on T007–T008, T010, T025–T026; FR-012–FR-018).
+- [ ] T028 Create `PredictedEventIds` utility in `src/main/java/com/ecotwins/forecast/event/PredictedEventIds.java` with `static String dedupKey(PredictedEventType type, String segmentId, LocalDateTime onset, LocalDateTime end)` and `static String eventId(...)` using SHA-256 and the assumptions; use UTF-8 and lowercase hex (depends on T025, T027; FR-017).
+- [ ] T029 [P] Create `ProposalType` enum in `src/main/java/com/ecotwins/control/model/ProposalType.java` with `ALTERNATIVE_ROUTE` and `SIGNAL_TIMING` only (FR-019).
+- [ ] T030 [P] Create `ProposalState` enum in `src/main/java/com/ecotwins/control/model/ProposalState.java` with `PENDING`, `APPROVED`, `REJECTED`, `EXPIRED`, `SUPERSEDED`, and `INVALIDATED`; add `boolean canBeDecided()` returning true only for `PENDING` (FR-023–FR-024).
+- [ ] T031 Create `AlternativeRoute` record in `src/main/java/com/ecotwins/control/model/AlternativeRoute.java` with non-empty `List<String> segmentIds` with no duplicates, non-negative `estimatedTravelTimeSeconds`, and non-blank `avoidsPredictedEventId`; validate that every segment ID is non-blank (FR-019–FR-020).
+- [ ] T032 Create `SignalTimingPlan` record in `src/main/java/com/ecotwins/control/model/SignalTimingPlan.java` with `String signalId`, `SignalTiming baselineTiming`, `SignalTiming proposedTiming`, and `String baselinePlanId`; validate `signalId` matches both timings and the baseline plan ID is non-blank (depends on T014; FR-019–FR-021, FR-044).
+- [ ] T033 [P] Create `TrafficControlMetrics` record in `src/main/java/com/ecotwins/control/model/TrafficControlMetrics.java` with `double averageSpeedKph`, `double averageDelaySeconds`, `double congestionSeverity`, `double estimatedCo2Grams`, `int totalVehicles`, and `boolean simulated`; validate non-negative finite values and `simulated == true` (FR-045–FR-046).
+- [ ] T034 Create `BaselineComparison` record in `src/main/java/com/ecotwins/control/model/BaselineComparison.java` with non-blank `baselinePlanId`, `TrafficControlMetrics baseline`, `TrafficControlMetrics proposed`, `Map<String,Double> deltas`, `List<String> assumptions`, and `boolean improved`; validate non-null maps/lists, exact metric keys in `deltas`, and `improved` consistent with delay/travel-time improvement (depends on T033; FR-021, FR-045–FR-048).
+- [ ] T035 Create `Proposal` record in `src/main/java/com/ecotwins/control/model/Proposal.java` with `proposalId`, `int version`, `predictedEventId`, `ProposalType type`, `List<String> affectedSegments`, `List<String> affectedSignals`, `String recommendedAction`, `String rationale`, `String expectedEffect`, `LocalDateTime validityStart`, `LocalDateTime validityEnd`, `BaselineComparison baselineComparison`, `ProposalState state`, `String contentHash`, `String decisionId`, and `Instant decidedAt`; validate required fields and expose `boolean isActionable(LocalDateTime now)`, `Proposal withState(ProposalState newState, String decisionId, Instant decidedAt)`, and `Proposal withVersion(int newVersion, String newContentHash)` (depends on T029–T030, T034; FR-020–FR-026).
+- [ ] T036 [P] Create `DecisionCheck` record in `src/main/java/com/ecotwins/control/approval/DecisionCheck.java` with `boolean accepted`, `String reason`, and `String decisionId`; validate that a rejected check has a non-blank reason (FR-030–FR-032).
+- [ ] T037 Create `AdminDecisionGateway` interface in `src/main/java/com/ecotwins/control/integration/AdminDecisionGateway.java` with `AdministratorDecision sign(String administratorId, String proposalId, int proposalVersion, String contentHash, boolean approve, Instant timestamp, String nonce)` and `DecisionCheck verify(AdministratorDecision decision, String proposalId, int proposalVersion, String contentHash, Instant now)` (FR-028–FR-035).
+- [ ] T038 [P] Create `CommandResult` record in `src/main/java/com/ecotwins/control/signal/CommandResult.java` with `boolean applied`, `String reason`, and `String signalId`; validate that an unapplied result has a non-blank reason (FR-038–FR-041).
+- [ ] T039 Create `SignalCommandGateway` interface in `src/main/java/com/ecotwins/control/integration/SignalCommandGateway.java` with `SignalCommand issue(SignalTimingPlan plan, AdministratorDecision decision, Instant timestamp, String nonce)` that must verify the decision before creating a signed command, and `CommandResult apply(SignalCommand command, AdministratorDecision decision, Instant now)` that must verify both the decision and command signature before applying (FR-036–FR-039).
+- [ ] T040 [P] Create `ControlAuditEvent` record in `src/main/java/com/ecotwins/control/audit/ControlAuditEvent.java` with `eventId`, `Instant occurredAt`, `String eventType`, `String actorId`, `String subjectId`, `String outcome`, and `Map<String,String> details`; validate non-blank fields and reject detail keys containing `signature`, `payload`, `privateKey`, or `ciphertext` (FR-049–FR-050).
+- [ ] T041 [P] Create `ControlAuditPort` interface in `src/main/java/com/ecotwins/control/audit/ControlAuditPort.java` with `void record(ControlAuditEvent event)` and `List<ControlAuditEvent> readAll()` (FR-049–FR-050).
+- [ ] T042 [P] Write `ForecastModelTest` in `src/test/java/com/ecotwins/forecast/model/ForecastModelTest.java` covering: horizon boundaries; invalid road segments; observation validation; forecast record consistency; confidence ordering; congestion severity ordering; and the `SIMULATED_FORECAST` label (FR-003–FR-010).
+- [ ] T043 [P] Write `ControlModelTest` in `src/test/java/com/ecotwins/control/model/ControlModelTest.java` covering: signal timing cycle; baseline plan validation; Proposal state/version/hash methods; metrics consistency; comparison delta keys; and `Proposal.isActionable` boundaries (FR-020–FR-026, FR-044–FR-048).
+- [ ] T044 [P] Write `ForecastRoadNetworkTest` in `src/test/java/com/ecotwins/forecast/integration/ForecastRoadNetworkTest.java` covering: six fixture segments including `CORRIDOR_BYPASS`; main downstream chain; bypass connects entry to exit; entry/exit; total length; signal lookup; and default baseline plan timings (FR-004–FR-005, FR-044).
+- [ ] T045 [P] Write `PredictedEventIdsTest` in `src/test/java/com/ecotwins/forecast/event/PredictedEventIdsTest.java` covering: same key produces same ID; type/segment/time changes produce different IDs; no uppercase hex; and no emergency terminology in event types (FR-013, FR-017–FR-018, FR-051).
+
+**Checkpoint**: Foundation ready — domain models, fixtures, trust/command isolation ports, and audit port compile and pass unit tests.
+
+---
+
+## Phase 3: User Story 1 - Forecast Near-Future Traffic Conditions (Priority: P1) 🎯 MVP
+
+**Goal**: Adjust the Historical Profile with recent authenticated observations and produce deterministic per-segment and corridor forecasts with horizon, confidence, and simulation labels.
+
+**Independent Test**: Provide a fixed profile and known observations, generate a forecast, and confirm the formulas, confidence, corridor aggregation, and repeatability. Generate again with heavier observations and confirm predicted congestion does not decrease.
+
+**Depends on**: Foundational.
+
+### Tests for User Story 1
+
+- [ ] T046 [P] [US1] Write `DemandAdjusterTest` in `src/test/java/com/ecotwins/forecast/engine/DemandAdjusterTest.java` covering: profile-only; recent-weighted; heavier recent demand; lighter recent demand; zero observations; and exact `0.60/0.40` weighting (FR-001, FR-006).
+- [ ] T047 [P] [US1] Write `ForecastConfidenceCalculatorTest` in `src/test/java/com/ecotwins/forecast/engine/ForecastConfidenceCalculatorTest.java` covering: no observations → `LOW`; full fresh coverage → `HIGH`; sparse/stale → `MEDIUM`/`LOW`; thresholds exactly `0.75` and `0.45`; and no profile plus no observations → `UNAVAILABLE` (FR-007).
+- [ ] T048 [P] [US1] Write `CongestionForecasterTest` in `src/test/java/com/ecotwins/forecast/engine/CongestionForecasterTest.java` covering: speed boundaries `0.35/0.60/0.85`; density boundaries `20/40/80`; worse-of-two; blocked; zero vehicles; and speed/density clamping (FR-004–FR-005).
+- [ ] T049 [P] [US1] Write `ForecastEngineTest` in `src/test/java/com/ecotwins/forecast/engine/ForecastEngineTest.java` covering: per-segment values; corridor totals; block prediction from blocked observation; block prediction from saturation; all forecasts labeled simulated; unavailable profile behavior; and exact repeatability (FR-003–FR-011).
+- [ ] T050 [P] [US1] Write `ForecastIsolationTest` in `src/test/java/com/ecotwins/forecast/engine/ForecastIsolationTest.java` asserting `com.ecotwins.forecast.engine` and `com.ecotwins.forecast.model` contain no Emergency Report, Active Emergency, Rescue Route, Predicted Event creation, Proposal, or Signal Command types in forecast production (FR-011, FR-051).
+
+### Implementation for User Story 1
+
+- [ ] T051 [US1] Implement `DemandAdjuster` in `src/main/java/com/ecotwins/forecast/engine/DemandAdjuster.java` with `double adjustedDemand(double profileDemand, OptionalDouble recentDemand, double recentWeight)` and the exact formula from the assumptions; reject negative/non-finite inputs (depends on T005, T018; FR-001, FR-006).
+- [ ] T052 [US1] Implement `ForecastConfidenceCalculator` in `src/main/java/com/ecotwins/forecast/engine/ForecastConfidenceCalculator.java` with `ForecastConfidence calculate(int recentObservationCount, Duration ageOfLatest, boolean profileAvailable)` using the coverage/age formula and defaults (depends on T005, T008; FR-007).
+- [ ] T053 [US1] Implement `CongestionForecaster` in `src/main/java/com/ecotwins/forecast/engine/CongestionForecaster.java` with `PredictedCongestionLevel classify(int predictedVehicleCount, double predictedSpeedKph, double speedLimitKph, double predictedDensity, boolean blocked)` using Phase 04 thresholds and worse-of-two selection (depends on T007; FR-004–FR-005).
+- [ ] T054 [US1] Implement `ForecastEngine` in `src/main/java/com/ecotwins/forecast/engine/ForecastEngine.java` with `TrafficForecast forecast(ForecastRequest request)`; read profile and recent observations from `ForecastInputSource`, use only `verified && simulated` observations, apply T051–T053, aggregate the corridor, compute deterministic `forecastId`, include input observation IDs, and return `UNAVAILABLE` instead of inventing data when both profile and observations are absent (depends on T011–T024, T051–T053; FR-001–FR-010).
+- [ ] T055 [US1] Implement `ForecastFacade` in `src/main/java/com/ecotwins/forecast/ForecastFacade.java` with constructor `(ForecastRoadNetworkPort roadNetwork, ForecastInputSource inputSource)`; expose `TrafficForecast forecast(ForecastRequest request)` and `LocalDateTime currentSimulatedTime()`; wire `ForecastEngine` (depends on T013, T019, T054; FR-001–FR-010).
+- [ ] T056 [US1] Validate US1 independently: run `mvn -q -Dtest='DemandAdjusterTest,ForecastConfidenceCalculatorTest,CongestionForecasterTest,ForecastEngineTest,ForecastIsolationTest' test` and fix all failures before starting US2; record the result in `docs/traffic-control.md` (FR-001–FR-011).
+
+**Checkpoint (MVP)**: US1 works independently — deterministic per-segment and corridor forecasts with confidence and labels.
+
+---
+
+## Phase 4: User Story 2 - Identify Predicted Events for Congestion or Road Blockage (Priority: P1)
+
+**Goal**: Derive only congestion and road-blockage Predicted Events, with deduplication, lifecycle, expiry, and no emergency side effects.
+
+**Independent Test**: Generate a forecast with heavy congestion on one segment and a blocked segment on another; confirm one event of each allowed type, no event for light traffic, no duplicate, and no emergency type created.
+
+**Depends on**: US1.
+
+### Tests for User Story 2
+
+- [ ] T057 [P] [US2] Write `PredictedEventDetectorTest` in `src/test/java/com/ecotwins/forecast/event/PredictedEventDetectorTest.java` covering: heavy/moderate congestion → `CONGESTION`; blocked → `ROAD_BLOCKAGE`; light/free-flow → no event; blocked supersedes congestion; correct onset/end/severity/confidence; and no speeding-only input (FR-012–FR-016).
+- [ ] T058 [P] [US2] Write `PredictedEventStoreTest` in `src/test/java/com/ecotwins/forecast/event/PredictedEventStoreTest.java` covering: insert; same-key supersede; different-key coexist; expire at/after end; close; lookup by state/time/segment; and deterministic ordering (FR-017–FR-018).
+- [ ] T059 [P] [US2] Write `PredictedEventServiceTest` in `src/test/java/com/ecotwins/forecast/event/PredictedEventServiceTest.java` covering: refresh from forecast; repeated refresh does not duplicate; expiry; active-event query; and source forecast linkage (FR-017–FR-018).
+- [ ] T060 [P] [US2] Write `PredictedEventIsolationTest` in `src/test/java/com/ecotwins/forecast/event/PredictedEventIsolationTest.java` asserting no Emergency Report, Active Emergency, Rescue Route, emergency acceptance, or emergency state is referenced or created anywhere under `com.ecotwins.forecast.event` (FR-016, FR-051).
+
+### Implementation for User Story 2
+
+- [ ] T061 [US2] Implement `PredictedEventDetector` in `src/main/java/com/ecotwins/forecast/event/PredictedEventDetector.java` with `List<PredictedEvent> detect(TrafficForecast forecast)` using the event rules and deterministic IDs; return an empty list for unavailable forecasts; never create an event for speeding alone (depends on T024–T028, T005; FR-012–FR-018).
+- [ ] T062 [US2] Implement `PredictedEventStore` in `src/main/java/com/ecotwins/forecast/event/PredictedEventStore.java` with `void upsertAll(List<PredictedEvent> events)`, `List<PredictedEvent> activeAt(LocalDateTime now)`, `void expire(LocalDateTime now)`, `Optional<PredictedEvent> find(String eventId)`, and `List<PredictedEvent> all()`; supersede same-key `PREDICTED` events and preserve lifecycle history (depends on T027; FR-017–FR-018).
+- [ ] T063 [US2] Implement `PredictedEventService` in `src/main/java/com/ecotwins/forecast/event/PredictedEventService.java` with constructor `(PredictedEventStore store)`; expose `List<PredictedEvent> refresh(TrafficForecast forecast, LocalDateTime simulatedNow)`, `List<PredictedEvent> active(LocalDateTime now)`, and `void expire(LocalDateTime now)`; call detector and store (depends on T061–T062; FR-017–FR-018).
+- [ ] T064 [US2] Update `ForecastFacade` in `src/main/java/com/ecotwins/forecast/ForecastFacade.java` to accept a `PredictedEventService`, expose `List<PredictedEvent> refreshPredictedEvents(TrafficForecast forecast)`, `List<PredictedEvent> activePredictedEvents()`, and `void expirePredictedEvents()`, and keep all forecast operations free of emergency behavior (depends on T055, T063; FR-012–FR-018, FR-051).
+- [ ] T065 [US2] Validate US2 independently: run `mvn -q -Dtest='PredictedEventDetectorTest,PredictedEventStoreTest,PredictedEventServiceTest,PredictedEventIsolationTest' test`, fix all failures before starting US3, and record the result in `docs/traffic-control.md` (FR-012–FR-018).
+
+**Checkpoint**: US2 works with US1 — only congestion/blockage Predicted Events exist and lifecycle is deterministic.
+
+---
+
+## Phase 5: User Story 3 - Generate Proposals for Traffic Improvement (Priority: P1)
+
+**Goal**: Generate deterministic alternative-route and signal-timing Proposals with rationale, expected effect, validity window, version identity, and Baseline Signal Plan comparison, without issuing commands.
+
+**Independent Test**: Generate Proposals for a congestion event; confirm required content and baseline comparison, confirm no Signal Command is produced, and confirm a pending/rejected/expired Proposal is not actionable.
+
+**Depends on**: US2.
+
+### Tests for User Story 3
+
+- [ ] T066 [P] [US3] Write `AlternativeRoutePlannerTest` in `src/test/java/com/ecotwins/control/proposal/AlternativeRoutePlannerTest.java` covering: path found avoiding event segment; no path; tie-break by segment ID; deterministic route; and travel time calculation (FR-019–FR-020).
+- [ ] T067 [P] [US3] Write `SignalTimingPlannerTest` in `src/test/java/com/ecotwins/control/proposal/SignalTimingPlannerTest.java` covering: 20% green extension; minimum/maximum green; red adjustment; cycle preservation; skipped timing when red would be below 5; and baseline plan reference (FR-019–FR-021, FR-044).
+- [ ] T068 [P] [US3] Write `ProposalGeneratorTest` in `src/test/java/com/ecotwins/control/proposal/ProposalGeneratorTest.java` covering: route Proposal for congestion; signal Proposal when a Signal exists; both when possible; no command; required rationale/effect/validity/version/hash; one proposal per event/type; and unavailable event handling (FR-019–FR-022, FR-026).
+- [ ] T069 [P] [US3] Write `ProposalStoreTest` in `src/test/java/com/ecotwins/control/proposal/ProposalStoreTest.java` covering: insert; lookup; replace by same ID/version; supersede older version; expire; and duplicate protection (FR-023–FR-025).
+- [ ] T070 [P] [US3] Write `ProposalLifecycleTest` in `src/test/java/com/ecotwins/control/proposal/ProposalLifecycleTest.java` covering: pending cannot act; approved can act only within validity; rejected/expired/superseded/invalidated cannot act; and version/hash change invalidates the old approval (FR-022–FR-025).
+
+### Implementation for User Story 3
+
+- [ ] T071 [US3] Implement `AlternativeRoutePlanner` in `src/main/java/com/ecotwins/control/proposal/AlternativeRoutePlanner.java` with `Optional<AlternativeRoute> plan(String affectedSegmentId, String fromSegmentId, String toSegmentId, String predictedEventId)`; use Dijkstra over `ForecastRoadNetworkPort`, avoid the affected segment entirely, break ties lexicographically, and compute travel seconds from segment length/speed limit (depends on T011–T013, T031; FR-019–FR-020).
+- [ ] T072 [US3] Implement `SignalTimingPlanner` in `src/main/java/com/ecotwins/control/proposal/SignalTimingPlanner.java` with `Optional<SignalTimingPlan> plan(String affectedSegmentId, BaselineSignalPlan baselinePlan)`; pick the Signal for the affected segment or the nearest downstream Signal, apply the green/red rule, and return empty when no valid timing exists (depends on T012–T016, T032, T006; FR-019–FR-021, FR-044).
+- [ ] T073 [US3] Implement `BaselineComparisonBuilder` in `src/main/java/com/ecotwins/control/baseline/BaselineComparisonBuilder.java` with `BaselineComparison forSignal(SignalTimingPlan plan, TrafficControlMetrics baselineMetrics, TrafficControlMetrics proposedMetrics)` and `BaselineComparison forRoute(AlternativeRoute route, TrafficControlMetrics baselineMetrics, TrafficControlMetrics proposedMetrics)`; compute exact metric deltas, assumptions, and `improved` (depends on T031–T034, T006; FR-021, FR-045–FR-048).
+- [ ] T074 [US3] Implement `ProposalFactory` in `src/main/java/com/ecotwins/control/proposal/ProposalFactory.java` with deterministic ID, version, canonical content hash, rationale/effect text, validity window, and `withState` helpers; use the assumptions exactly (depends on T031–T035, T073, T006; FR-020–FR-026).
+- [ ] T075 [US3] Implement `ProposalGenerator` in `src/main/java/com/ecotwins/control/proposal/ProposalGenerator.java` with `List<Proposal> generate(TrafficForecast forecast, List<PredictedEvent> events, LocalDateTime simulatedNow)`; generate route and/or signal Proposals, order by event ID then type, never issue a command, and return empty for non-actionable events (depends on T061, T071–T074; FR-019–FR-022, FR-026–FR-027).
+- [ ] T076 [US3] Implement `ProposalStore` in `src/main/java/com/ecotwins/control/proposal/ProposalStore.java` with thread-safe `put(Proposal)`, `find(String proposalId)`, `findVersion(String proposalId, int version)`, `all()`, `expire(LocalDateTime now)`, and `supersede(String proposalId, int olderVersion, int newerVersion)`; preserve content hashes and never mutate a stored record in place (depends on T035; FR-023–FR-025).
+- [ ] T077 [US3] Implement `TrafficControlFacade` in `src/main/java/com/ecotwins/control/TrafficControlFacade.java` with constructor `(ForecastRoadNetworkPort roadNetwork, BaselineSignalPlan baselinePlan, ProposalStore proposalStore)`; expose `List<Proposal> generateProposals(TrafficForecast forecast, List<PredictedEvent> events, LocalDateTime now)`, `Optional<Proposal> proposal(String proposalId)`, and `List<Proposal> allProposals()`; wire `ProposalGenerator` (depends on T013, T015, T075–T076; FR-019–FR-026).
+- [ ] T078 [US3] Validate US3 independently: run `mvn -q -Dtest='AlternativeRoutePlannerTest,SignalTimingPlannerTest,ProposalGeneratorTest,ProposalStoreTest,ProposalLifecycleTest' test`, confirm no Signal Command is created by any Proposal task, and record the result in `docs/traffic-control.md` (FR-019–FR-027).
+
+**Checkpoint**: US3 works with US1–US2 — Proposals are complete, deterministic, pending, and inert until approved.
+
+---
+
+## Phase 6: User Story 4 - Administrator Approval of Proposals (Priority: P1)
+
+**Goal**: Approve or reject a pending Proposal with a verified, signed Administrator decision bound to the exact Proposal version and content hash; reject forged, altered, replayed, expired, unauthorized, or conflicting decisions.
+
+**Independent Test**: Approve a valid Proposal and confirm only the verified decision changes state. Submit forged, altered, replayed, expired, unauthorized, wrong-version, and conflicting decisions and confirm each is rejected without changing state.
+
+**Depends on**: US3 and Phase 02.
+
+### Tests for User Story 4
+
+- [ ] T079 [P] [US4] Write `ProposalApprovalServiceTest` in `src/test/java/com/ecotwins/control/approval/ProposalApprovalServiceTest.java` covering: valid approve; valid reject; state and decision ID stored; pending-only; expired Proposal; and exact-once effective decision (FR-028–FR-030, FR-034–FR-035).
+- [ ] T080 [P] [US4] Write `DecisionRejectionTest` in `src/test/java/com/ecotwins/control/approval/DecisionRejectionTest.java` covering: invalid signature; altered decision; replay; expired decision; non-Administrator; wrong subject; missing timestamp/nonce attributes; and state unchanged on every rejection (FR-031–FR-032).
+- [ ] T081 [P] [US4] Write `DecisionBindingTest` in `src/test/java/com/ecotwins/control/approval/DecisionBindingTest.java` covering: wrong `proposalVersion`; wrong `contentHash`; content change after approval; approval after expiry; and first-valid-decision-wins conflict handling (FR-033, FR-035).
+
+### Implementation for User Story 4
+
+- [ ] T082 [US4] Implement `SecurityAdminDecisionAdapter` in `src/main/java/com/ecotwins/control/integration/SecurityAdminDecisionAdapter.java` implementing `AdminDecisionGateway`; use Phase 02 `com.ecotwins.security.decision.DecisionAuthenticator` to sign and `com.ecotwins.security.decision.DecisionVerifier` to verify, set `subjectId = proposalId`, add the four required attributes, and adapt method names only inside this class without weakening verification (depends on T037 and Phase 02; FR-028–FR-035).
+- [ ] T083 [US4] Implement `ProposalApprovalService` in `src/main/java/com/ecotwins/control/approval/ProposalApprovalService.java` with `Proposal decide(String proposalId, AdministratorDecision decision, Instant now)`; load the current Proposal, require `PENDING` and unexpired, call `AdminDecisionGateway.verify`, require matching proposal/version/hash and `APPROVE`/`REJECT`, update state exactly once, and return the updated Proposal; reject without mutation on any failure (depends on T035, T037, T076, T082; FR-028–FR-035).
+- [ ] T084 [US4] Update `TrafficControlFacade` in `src/main/java/com/ecotwins/control/TrafficControlFacade.java` to accept `ProposalApprovalService` and expose `Proposal decideProposal(String proposalId, AdministratorDecision decision, Instant now)`; keep decision creation in the Phase 02 adapter, not in the facade (depends on T077, T083; FR-028–FR-035).
+- [ ] T085 [US4] Validate US4 independently: run `mvn -q -Dtest='ProposalApprovalServiceTest,DecisionRejectionTest,DecisionBindingTest' test`, confirm every invalid decision leaves Proposal state unchanged, and record the result in `docs/traffic-control.md` (FR-028–FR-035).
+
+**Checkpoint**: US4 works with US1–US3 — only verified Administrator decisions affect Proposals.
+
+---
+
+## Phase 7: User Story 5 - Issue and Verify Signed Signal Commands (Priority: P1)
+
+**Goal**: Issue signed Signal Commands only for validly approved Proposals, verify the decision and command signature before a Signal obeys, and leave Signal state unchanged on every rejection.
+
+**Independent Test**: Approve a Proposal, issue and apply a command, then test pending/rejected/expired Proposal, invalid decision, invalid command signature, altered command, replay, and expired command; confirm only the valid command changes Signal state.
+
+**Depends on**: US4 and Phase 02.
+
+### Tests for User Story 5
+
+- [ ] T086 [P] [US5] Write `SignalCommandServiceTest` in `src/test/java/com/ecotwins/control/signal/SignalCommandServiceTest.java` covering: approved Proposal issues; pending/rejected/expired/superseded/invalidated Proposal does not issue; expired Proposal/command rejected; correct Signal target; and command references decision (FR-036–FR-037, FR-040).
+- [ ] T087 [P] [US5] Write `SignalCommandVerificationSafetyTest` in `src/test/java/com/ecotwins/control/signal/SignalCommandVerificationSafetyTest.java` covering: valid decision and signature applies; invalid decision; invalid command signature; altered command; replay; expired command; and Signal state unchanged on every rejection (FR-038–FR-041).
+- [ ] T088 [P] [US5] Write `SignalCommandIsolationTest` in `src/test/java/com/ecotwins/control/signal/SignalCommandIsolationTest.java` asserting no Emergency Report, Active Emergency, Rescue Route, ambulance priority, or emergency state is created or overridden under `com.ecotwins.control.signal` (FR-042, FR-051).
+
+### Implementation for User Story 5
+
+- [ ] T089 [US5] Implement `SecuritySignalCommandAdapter` in `src/main/java/com/ecotwins/control/integration/SecuritySignalCommandAdapter.java` implementing `SignalCommandGateway`; use Phase 02 `com.ecotwins.security.signal.SignalController` to verify the decision and create/sign the command, and `SignalCommandVerifier` plus `Signal`/`SimulatedSignal` to verify before applying; adapt method names only inside this class and never apply an unverified command (depends on T039 and Phase 02; FR-036–FR-039).
+- [ ] T090 [US5] Implement `SignalCommandService` in `src/main/java/com/ecotwins/control/signal/SignalCommandService.java` with constructor `(ProposalStore proposalStore, AdminDecisionGateway decisionGateway, SignalCommandGateway commandGateway)`; expose `SignalCommand issue(String proposalId, AdministratorDecision decision, Instant now)` and `CommandResult apply(SignalCommand command, AdministratorDecision decision, Instant now)`; call `decisionGateway.verify` for the approved Proposal version/hash, reject if not accepted, require `APPROVED`, matching decision, unexpired Proposal, and unexpired command, and never issue for any other state (depends on T035, T037, T039, T076, T089; FR-036–FR-041).
+- [ ] T091 [US5] Update `TrafficControlFacade` in `src/main/java/com/ecotwins/control/TrafficControlFacade.java` to accept `SignalCommandService` and expose `SignalCommand issueCommand(String proposalId, AdministratorDecision decision, Instant now)` and `CommandResult applyCommand(SignalCommand command, AdministratorDecision decision, Instant now)`; keep the facade free of cryptographic code (depends on T084, T090; FR-036–FR-041).
+- [ ] T092 [US5] Validate US5 independently with a fake gateway first and the Phase 02 adapter second: run `mvn -q -Dtest='SignalCommandServiceTest,SignalCommandVerificationSafetyTest,SignalCommandIsolationTest' test`; if Phase 02 is absent, keep T089 blocked and record the blocker in `docs/traffic-control.md` rather than weakening verification (FR-036–FR-042).
+
+**Checkpoint**: US5 works with US1–US4 — only verified commands change Signals and rejections are inert.
+
+---
+
+## Phase 8: User Story 6 - Compare Outcomes with the Baseline Signal Plan (Priority: P2)
+
+**Goal**: Produce documented, reproducible predicted and observed comparisons against the fixed-time, no-ambulance-priority Baseline Signal Plan, including honest no-improvement results.
+
+**Independent Test**: Compare a signal Proposal and a route Proposal with the baseline, confirm metrics/assumptions/deltas and repetition, then provide an observed outcome and confirm the same comparison rules apply and no improvement is reported when absent.
+
+**Depends on**: US3 and US5.
+
+### Tests for User Story 6
+
+- [ ] T093 [P] [US6] Write `BaselineComparisonServiceTest` in `src/test/java/com/ecotwins/control/baseline/BaselineComparisonServiceTest.java` covering: signal delay metric; route travel-time metric; exact deltas; assumptions list; simulated labels; and `improved=false` when no metric improves (FR-044–FR-048).
+- [ ] T094 [P] [US6] Write `OutcomeComparisonServiceTest` in `src/test/java/com/ecotwins/control/baseline/OutcomeComparisonServiceTest.java` covering: observed metrics replace predicted proposed metrics; baseline remains fixed-time; time range/scenario documented; and no-improvement result (FR-045–FR-048).
+- [ ] T095 [P] [US6] Write `ComparisonReproducibilityTest` in `src/test/java/com/ecotwins/control/baseline/ComparisonReproducibilityTest.java` covering: same inputs produce identical comparisons within `1e-9`; changed inputs change only affected metrics; and no real-world-validated claim appears (FR-046–FR-048).
+
+### Implementation for User Story 6
+
+- [ ] T096 [US6] Implement `BaselineComparisonService` in `src/main/java/com/ecotwins/control/baseline/BaselineComparisonService.java` with `BaselineComparison compare(Proposal proposal, TrafficControlMetrics baselineMetrics, TrafficControlMetrics proposedMetrics)`; validate baseline plan identity, build delta keys `averageSpeedKph`, `averageDelaySeconds`, `congestionSeverity`, `estimatedCo2Grams`, `totalVehicles`, and compute `improved` only for lower delay/travel time or higher speed with no worse congestion (depends on T034, T073, T006; FR-044–FR-048).
+- [ ] T097 [US6] Implement `OutcomeComparisonService` in `src/main/java/com/ecotwins/control/baseline/OutcomeComparisonService.java` with `BaselineComparison compareObserved(Proposal proposal, TrafficControlMetrics baselineMetrics, TrafficControlMetrics observedMetrics, String scenarioId, LocalDateTime from, LocalDateTime to)`; include scenario/time assumptions and keep results labeled simulated (depends on T034, T096; FR-045–FR-048).
+- [ ] T098 [US6] Update `TrafficControlFacade` in `src/main/java/com/ecotwins/control/TrafficControlFacade.java` to accept `BaselineComparisonService` and `OutcomeComparisonService` and expose `BaselineComparison compareProposal(String proposalId, TrafficControlMetrics baselineMetrics, TrafficControlMetrics proposedMetrics)` and `BaselineComparison compareObserved(String proposalId, TrafficControlMetrics baselineMetrics, TrafficControlMetrics observedMetrics, String scenarioId, LocalDateTime from, LocalDateTime to)` (depends on T077, T096–T097; FR-044–FR-048).
+- [ ] T099 [US6] Validate US6 independently: run `mvn -q -Dtest='BaselineComparisonServiceTest,OutcomeComparisonServiceTest,ComparisonReproducibilityTest' test`, fix all failures before starting US7, and record the result in `docs/traffic-control.md` (FR-044–FR-048).
+
+**Checkpoint**: US6 works with US1–US5 — comparisons are documented, reproducible, and honest.
+
+---
+
+## Phase 9: User Story 7 - Trace Traffic-Control Decisions and Outcomes (Priority: P2)
+
+**Goal**: Record and expose a protected audit trail for forecasts, Predicted Events, Proposals, decisions, commands, verifications, rejections, and outcomes without leaking sensitive data.
+
+**Independent Test**: Run the full workflow, read the audit trail, and confirm every stage is present with actor, simulated/real timestamp, result, and rejection reason where applicable, with no payload/signature/key material.
+
+**Depends on**: US1–US6 and Phase 02 audit.
+
+### Tests for User Story 7
+
+- [ ] T100 [P] [US7] Write `ControlAuditTest` in `src/test/java/com/ecotwins/control/audit/ControlAuditTest.java` covering: full forecast → event → Proposal → decision → command → outcome sequence; rejected decision/command record reasons; and actor/subject/outcome fields (FR-049–FR-050).
+- [ ] T101 [P] [US7] Write `AuditRedactionTest` in `src/test/java/com/ecotwins/control/audit/AuditRedactionTest.java` covering: signature/payload/privateKey/ciphertext keys rejected or redacted; no plaintext reading body; and no sensitive values in details (FR-050).
+
+### Implementation for User Story 7
+
+- [ ] T102 [US7] Implement `Phase02ControlAuditAdapter` in `src/main/java/com/ecotwins/control/audit/Phase02ControlAuditAdapter.java` implementing `ControlAuditPort`; map `ControlAuditEvent` to Phase 02 `com.ecotwins.security.domain.AuditRecord` and call `com.ecotwins.security.audit.AuditLogger.record`; map `readAll()` back and never persist raw payload/signature/key bytes (depends on T040–T041 and Phase 02; FR-049–FR-050).
+- [ ] T103 [US7] Implement `TrafficControlAuditService` in `src/main/java/com/ecotwins/control/audit/TrafficControlAuditService.java` with methods `forecastGenerated(...)`, `predictedEventCreated(...)`, `proposalGenerated(...)`, `proposalDecision(...)`, `commandIssued(...)`, `commandApplied(...)`, and `commandRejected(...)`; generate deterministic IDs and sanitize details (depends on T040–T041, T102; FR-049–FR-050).
+- [ ] T104 [US7] Wire audit into `ForecastEngine`, `PredictedEventService`, and `ForecastFacade` in `src/main/java/com/ecotwins/forecast/engine/ForecastEngine.java`, `src/main/java/com/ecotwins/forecast/event/PredictedEventService.java`, and `src/main/java/com/ecotwins/forecast/ForecastFacade.java`; record forecast and event creation without changing forecast results (depends on T054, T063–T064, T103; FR-049–FR-050).
+- [ ] T105 [US7] Wire audit into `ProposalGenerator`, `ProposalApprovalService`, and `TrafficControlFacade` in `src/main/java/com/ecotwins/control/proposal/ProposalGenerator.java`, `src/main/java/com/ecotwins/control/approval/ProposalApprovalService.java`, and `src/main/java/com/ecotwins/control/TrafficControlFacade.java`; record Proposal generation and accepted/rejected decisions without changing state (depends on T075, T083–T084, T103; FR-049–FR-050).
+- [ ] T106 [US7] Wire audit into `SignalCommandService` in `src/main/java/com/ecotwins/control/signal/SignalCommandService.java`; record issued, applied, and rejected commands with the verification reason and ensure audit failure does not corrupt Signal state (depends on T090–T091, T103; FR-049–FR-050).
+- [ ] T107 [US7] Add `List<ControlAuditEvent> auditTrail()` to `TrafficControlFacade` and `ForecastFacade` in `src/main/java/com/ecotwins/control/TrafficControlFacade.java` and `src/main/java/com/ecotwins/forecast/ForecastFacade.java`; return a read-only copy and never expose mutable internal storage (depends on T103–T106; FR-049–FR-050).
+- [ ] T108 [US7] Validate US7 independently: run `mvn -q -Dtest='ControlAuditTest,AuditRedactionTest' test`, fix all failures before polish, and record the result in `docs/traffic-control.md` (FR-049–FR-050).
+
+**Checkpoint**: US7 works with US1–US6 — every decision and outcome is traceable and redacted.
+
+---
+
+## Phase 10: Polish & Cross-Cutting Concerns
+
+**Purpose**: Documentation, defaults verification, end-to-end validation, performance, reproducibility, hardening, and spec convergence.
+
+- [ ] T109 [P] Write `docs/traffic-control.md` documenting: forecast formula and defaults; confidence; Predicted Event rules; Proposal generation; Administrator decision attributes/binding; Signal command verification; Baseline Signal Plan comparison; audit; prior-phase integration points; run/test commands; and explicit statements that traffic is simulated, forecasts are not confirmed incidents, no Predicted Event creates an Active Emergency, and no UI is included (FR-001–FR-052).
+- [ ] T110 [P] Write `ControlDefaultsTest` in `src/test/java/com/ecotwins/control/config/ControlDefaultsTest.java` and `ForecastDefaultsTest` in `src/test/java/com/ecotwins/forecast/config/ForecastDefaultsTest.java` asserting every documented default, horizon bounds, confidence thresholds, and signal timing limits.
+- [ ] T111 Write `TrafficControlEndToEndTest` in `src/test/java/com/ecotwins/TrafficControlEndToEndTest.java` covering: fixture → profile/observations → forecast → Predicted Event → Proposal → signed decision → issued command → applied Signal → baseline comparison → audit; assert pending/rejected/forged paths never reach a Signal (FR-001–FR-052).
+- [ ] T112 [P] Write `TrafficControlPerformanceTest` in `src/test/java/com/ecotwins/TrafficControlPerformanceTest.java` confirming a 5-segment, 30-minute forecast with 10 observations per segment completes in under 1 second and a standard forecast-to-command workflow completes within 3 minutes of test work on the local environment (SC-009, SC-012).
+- [ ] T113 [P] Write `TrafficControlReproducibilityTest` in `src/test/java/com/ecotwins/TrafficControlReproducibilityTest.java` confirming identical inputs/configuration produce identical forecast values, event IDs, Proposal hashes, and baseline comparisons; audit differences are limited to configured timestamps/IDs (SC-001, SC-011).
+- [ ] T114 Perform robustness hardening across `src/main/java/com/ecotwins/forecast/` and `src/main/java/com/ecotwins/control/`: never mutate state after rejection, guard nulls and invalid windows, cap history/store growth, fail closed on adapter errors, avoid logging payloads/signatures/keys, and keep unverified observations out of forecasts.
+- [ ] T115 Run `mvn test` from the repository root (`pom.xml`) and fix all compilation and test failures until the suite is green; if Phase 02, 03, or 04 is absent, keep only the dependent adapter/end-to-end tasks blocked and record the exact blocker in `docs/traffic-control.md` rather than weakening verification or inventing caller data.
+- [ ] T116 Review `specs/004-forecasting-traffic-control/spec.md` against the implementation and record remaining FR/SC gaps in `docs/traffic-control.md`; do not silently expand scope into Emergency Reports, Active Emergencies, Rescue Routes, or the Phase 08 dashboard.
+- [ ] T117 Verify requirement traceability in `specs/004-forecasting-traffic-control/tasks.md`: every FR-001–FR-052 maps to at least one implementation and one test task; every SC-001–SC-013 maps to an end-to-end, performance, or reproducibility task; add missing rows to the traceability table before declaring the task list complete.
+
+---
+
+## Dependencies & Execution Order
+
+### Phase Dependencies
+
+- **Phase 1 (Setup)**: Starts immediately.
+- **Phase 2 (Foundational)**: Depends on Setup; blocks every user story.
+- **Phase 3 (US1)**: Depends on Foundational; delivers the MVP.
+- **Phase 4 (US2)**: Depends on US1.
+- **Phase 5 (US3)**: Depends on US2.
+- **Phase 6 (US4)**: Depends on US3 and Phase 02.
+- **Phase 7 (US5)**: Depends on US4 and Phase 02.
+- **Phase 8 (US6)**: Depends on US3 and US5.
+- **Phase 9 (US7)**: Depends on US1–US6 and Phase 02 audit.
+- **Phase 10 (Polish)**: Depends on all desired user stories.
+
+### User Story Dependencies
+
+- **US1 (P1)**: No dependency on other Phase 05 stories after Foundational; MVP.
+- **US2 (P1)**: Requires US1 forecasts.
+- **US3 (P1)**: Requires US2 Predicted Events.
+- **US4 (P1)**: Requires US3 Proposals and Phase 02 decisions.
+- **US5 (P1)**: Requires US4 approvals and Phase 02 command verification.
+- **US6 (P2)**: Requires US3 Proposals and US5 command outcomes.
+- **US7 (P2)**: Requires all prior stories and Phase 02 audit.
+
+### Within Each User Story
+
+- Tests are listed first. Java tests that reference not-yet-created classes will not compile until that phase's implementation tasks exist; run `mvn test` after completing the phase's implementation tasks.
+- Models/records before services; services before facades; facades before integration.
+- Finish the phase checkpoint and validation task before moving to the next priority.
+- Phase 02 adapter tasks (T082, T089, T102) may be blocked until Phase 02 exists; do not replace them with disabled verification.
+
+### Parallel Opportunities
+
+- Setup: T003–T006 in parallel after T001–T002.
+- Foundational: T007–T009, T014, T017–T018, T025–T026, T029–T030, T033, T036, T038, T040–T041 in parallel where files differ; build dependent records afterward; T042–T045 tests in parallel.
+- US1: T046–T050 tests in parallel; T051–T053 in parallel; T054 after T051–T053; T055 after T054; T056 last.
+- US2: T057–T060 tests in parallel; T061–T062 in parallel; T063 after T061–T062; T064–T065 after.
+- US3: T066–T070 tests in parallel; T071–T072 in parallel; T073 after T031–T034; T074 after T073; T075 after T071–T074; T076 after T035; T077 after T075–T076; T078 last.
+- US4: T079–T081 tests in parallel; T082 after T037 and Phase 02; T083 after T082; T084–T085 after.
+- US5: T086–T088 tests in parallel; T089 after T039 and Phase 02; T090 after T089; T091–T092 after.
+- US6: T093–T095 tests in parallel; T096–T097 in parallel; T098–T099 after.
+- US7: T100–T101 tests in parallel; T102 after T040–T041 and Phase 02; T103 after T102; T104–T106 sequentially if they touch shared facades; T107–T108 last.
+- Polish: T109–T110 and T112–T113 in parallel; T111 after US1–US7; T114–T117 last.
+
+---
+
+## Parallel Example: User Story 1
+
+```bash
+# After Foundational is complete:
+Task: "Write DemandAdjusterTest in src/test/java/com/ecotwins/forecast/engine/DemandAdjusterTest.java"
+Task: "Write ForecastConfidenceCalculatorTest in src/test/java/com/ecotwins/forecast/engine/ForecastConfidenceCalculatorTest.java"
+Task: "Write CongestionForecasterTest in src/test/java/com/ecotwins/forecast/engine/CongestionForecasterTest.java"
+Task: "Implement DemandAdjuster in src/main/java/com/ecotwins/forecast/engine/DemandAdjuster.java"
+Task: "Implement ForecastConfidenceCalculator in src/main/java/com/ecotwins/forecast/engine/ForecastConfidenceCalculator.java"
+Task: "Implement CongestionForecaster in src/main/java/com/ecotwins/forecast/engine/CongestionForecaster.java"
+```
+
+## Parallel Example: User Story 3
+
+```bash
+# After US2 is complete:
+Task: "Write AlternativeRoutePlannerTest in src/test/java/com/ecotwins/control/proposal/AlternativeRoutePlannerTest.java"
+Task: "Write SignalTimingPlannerTest in src/test/java/com/ecotwins/control/proposal/SignalTimingPlannerTest.java"
+Task: "Implement AlternativeRoutePlanner in src/main/java/com/ecotwins/control/proposal/AlternativeRoutePlanner.java"
+Task: "Implement SignalTimingPlanner in src/main/java/com/ecotwins/control/proposal/SignalTimingPlanner.java"
+```
+
+---
+
+## Implementation Strategy
+
+### MVP First (US1 Only)
+
+1. Complete Phase 1 (T001–T006).
+2. Complete Phase 2 (T007–T045).
+3. Complete Phase 3 (US1, T046–T056).
+4. **STOP and VALIDATE**: run the US1 test command and confirm deterministic forecasts with confidence and labels.
+5. The MVP proves the forecast engine and its simulation-honest boundary.
+
+### Incremental Delivery
+
+1. Foundation + US1 → deterministic forecasts (MVP).
+2. Add US2 → only congestion/blockage Predicted Events with lifecycle.
+3. Add US3 → route/signal Proposals with baseline comparisons.
+4. Add US4 → verified Administrator decisions.
+5. Add US5 → signed and verified Signal Commands.
+6. Add US6 → predicted/observed Baseline Signal Plan comparisons.
+7. Add US7 → protected audit trail.
+8. Polish → documentation, end-to-end, performance, reproducibility, hardening.
+
+### Notes for a Lower-Cost Model
+
+- Follow task order and do not skip Phase 2.
+- Use the exact package names, class names, method signatures, and file paths in the tasks.
+- Implement the formulas exactly as stated in the assumptions; do not invent alternative thresholds, units, or confidence rules.
+- A `Predicted Event` is only `CONGESTION` or `ROAD_BLOCKAGE`. Speeding alone never creates one. No forecast or Proposal operation may create an Active Emergency.
+- Never issue a Signal Command without an `APPROVED` Proposal, a verified matching Administrator decision, and a valid command signature.
+- Keep all Phase 02 calls inside T082, T089, and T102. Do not weaken verification when adapting method names.
+- Keep all Phase 03/04 input mapping in adapters; never set `verified = true` in Phase 05.
+- On any failure, fail closed: do not partially update a Proposal, issue a command, or change Signal state.
+- Run the phase validation command after each phase and fix failures before advancing.
+- If earlier phases are missing, keep only the dependent adapter/end-to-end tasks blocked and document the blocker; do not stub security or fabricate verified data.
+- Do not add UI, emergency intake, active emergencies, rescue routing, or dashboard code in this feature.
+
+---
+
+## Requirement Traceability (summary)
+
+| Requirements | Primary implementation tasks | Primary test tasks |
+|---|---|---|
+| FR-001–FR-002 (profile adjustment, authenticated observations) | T018–T020, T051, T054 | T046, T049, T050 |
+| FR-003–FR-005 (horizon, segment/corridor forecast, blockage) | T010, T021–T024, T052–T054 | T047–T049 |
+| FR-006–FR-011 (formula, confidence, labels, reproducibility, refresh, no emergency) | T005, T051–T055 | T046–T050, T113 |
+| FR-012–FR-018 (Predicted Events, types, no speeding/emergency, dedup/lifecycle) | T025–T028, T061–T064 | T057–T060 |
+| FR-019–FR-027 (Proposals, content, validity, state, version, no emergency) | T029–T035, T071–T077 | T066–T070 |
+| FR-028–FR-035 (Administrator decisions, signature/timestamp/nonce, binding, audit) | T036–T037, T082–T084 | T079–T081 |
+| FR-036–FR-043 (command issuance, signature verification, safe rejection, no authenticity-as-proof) | T038–T039, T089–T091 | T086–T088 |
+| FR-044–FR-048 (Baseline Signal Plan, comparisons, assumptions, reproducibility, no improvement) | T014–T016, T033–T034, T073, T096–T098 | T067, T093–T095 |
+| FR-049–FR-052 (audit, redaction, emergency isolation, validity windows) | T040–T041, T102–T107 | T100–T101, T108 |
+| SC-001–SC-013 | T049–T055, T086–T092, T096–T098, T111–T113 | T049, T086–T087, T093–T095, T111–T113 |
