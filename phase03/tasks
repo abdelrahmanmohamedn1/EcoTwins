@@ -1,0 +1,373 @@
+
+description: "Task list for Demo Feed & Traffic Simulation"
+---
+
+# Tasks: Demo Feed & Traffic Simulation
+
+**Feature**: `specs/002-demo-feed-traffic-simulation/spec.md`
+
+**Input**: Design documents from `specs/002-demo-feed-traffic-simulation/`
+
+**Prerequisites**: `spec.md` is available. `plan.md`, `data-model.md`, `contracts/`, and `research.md` are **not present**. These tasks embed explicit implementation assumptions so a lower-cost model can execute them without guessing. If `/speckit.plan` is later run and contradicts these assumptions, regenerate this file.
+
+**Tests**: Included because Constitution Principle X requires automated tests for simulation state transitions, reproducibility, and security behavior.
+
+**Hard prerequisites from earlier phases**:
+- **Phase 02** (`specs/001-crypto-sender-management/tasks.md`) provides `com.ecotwins.security` and the Maven `pom.xml`. The US3 security-integration tasks (T052–T057) will not compile until Phase 02 exists. Complete Phase 02 first, or stub nothing — do not weaken security.
+- **Phase 01** road geometry is consumed through the `RoadNetworkView` port. Because Phase 01 code is not present in this repository yet, this task set includes a deterministic in-memory corridor fixture (T023). Replace that fixture with the Phase 01 adapter when Phase 01 is implemented; do not change simulation semantics.
+
+## Implementation Assumptions (until `plan.md` exists)
+
+- **Language/runtime**: Java 17, Maven, extending the existing single-module project.
+- **Dependencies**: JUnit 5.10.x, Jackson Databind 2.17.x, `jackson-datatype-jsr310` 2.17.x, Maven Surefire 3.2.x. No simulation library.
+- **Base package**: `com.ecotwins.simulation`.
+- **Main sources**: `src/main/java/com/ecotwins/simulation/...`
+- **Test sources**: `src/test/java/com/ecotwins/simulation/...`
+- **Simulated time**: `java.time.LocalDateTime` (wall-clock independent). Protected-message freshness in Phase 02 uses real `Instant` at publication time.
+- **Randomness**: one `java.util.Random` seeded per run through `SeededRandom`. No `Math.random()`, no unseeded UUIDs in simulation content.
+- **Deterministic IDs**: vehicles `V-<counter>`, events `E-<counter>`, readings `<sensorId>@<windowEnd>`.
+- **Tick model**: fixed tick (default 1 simulated minute). Sensor interval must be a positive multiple of the tick (default 1 simulated minute).
+- **Hook order**: inflow `10`, collision `20`, speeding evaluation `25`, movement `30`, sensor sampling `40`. Lower order runs first.
+- **Scope**: Build the simulation and reading-publication layer only. Do not implement Digital Twin, emissions, forecasting, emergencies, routing, or dashboard pages.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: Can run in parallel (different files, no dependency on an incomplete task)
+- **[Story]**: `[US1]` … `[US6]` for user-story phases only
+- Every task includes an exact file path
+
+## Path Conventions
+
+- Single Maven project: `src/main/java/...`, `src/test/java/...`, `pom.xml`
+- Documentation: `docs/`
+
+---
+
+## Phase 1: Setup (Shared Infrastructure)
+
+**Purpose**: Extend the existing Maven project and create shared configuration/error types.
+
+- [ ] T001 Confirm or create `pom.xml` at repository root with Java 17, JUnit 5.10.x, Jackson Databind 2.17.x, `jackson-datatype-jsr310` 2.17.x, Surefire 3.2.x, and UTF-8; if the file exists from Phase 02, only add missing dependencies and do not remove security dependencies.
+- [ ] T002 Create the package tree under `src/main/java/com/ecotwins/simulation/{config,profile,model,road,engine,reading,lifecycle,publish,error}` and the matching tree under `src/test/java/com/ecotwins/simulation/`.
+- [ ] T003 [P] Create `SimulationException` and `SimulationConfigurationException` in `src/main/java/com/ecotwins/simulation/error/SimulationException.java` and `src/main/java/com/ecotwins/simulation/error/SimulationConfigurationException.java`.
+- [ ] T004 [P] Create `SimulationDefaults` in `src/main/java/com/ecotwins/simulation/config/SimulationDefaults.java` with: default seed `42L`, tick `Duration.ofMinutes(1)`, sensor interval `Duration.ofMinutes(1)`, run-speed multiplier `60.0`, speeding tolerance `10.0` kph, speeding probability `0.05`, collision probability per vehicle-tick `0.0001`, blockage duration `Duration.ofMinutes(10)`, and maximum active vehicles `2000`.
+
+---
+
+## Phase 2: Foundational (Blocking Prerequisites)
+
+**Purpose**: Shared domain records, road port, deterministic random/clock, hook contract, and reading codec required by every user story.
+
+**⚠️ CRITICAL**: No user-story work can begin until this phase is complete.
+
+- [ ] T005 [P] Create `SimulationState` enum in `src/main/java/com/ecotwins/simulation/model/SimulationState.java` with `STOPPED`, `RUNNING`, `PAUSED`, `COMPLETED`.
+- [ ] T006 [P] Create `SimulationMode` enum in `src/main/java/com/ecotwins/simulation/model/SimulationMode.java` with `REAL_TIME`, `ACCELERATED`.
+- [ ] T007 [P] Create `VehicleClass` enum in `src/main/java/com/ecotwins/simulation/model/VehicleClass.java` with `maxSpeedKph` and `lengthMeters` fields and values `CAR(120.0, 4.5)`, `MOTORCYCLE(110.0, 2.0)`, `BUS(90.0, 12.0)`, `TRUCK(80.0, 10.0)` (FR-010).
+- [ ] T008 [P] Create `DayType` enum in `src/main/java/com/ecotwins/simulation/profile/DayType.java` with `WEEKDAY`, `WEEKEND`.
+- [ ] T009 [P] Create `SimulationEventType` enum in `src/main/java/com/ecotwins/simulation/model/SimulationEventType.java` with `VEHICLE_ENTERED`, `VEHICLE_EXITED`, `SPEEDING`, `COLLISION`, `BLOCKAGE_STARTED`, `BLOCKAGE_ENDED`.
+- [ ] T010 [P] Create `ProfilePeriod` record in `src/main/java/com/ecotwins/simulation/profile/ProfilePeriod.java` with `startInclusive`, `endExclusive` (`LocalTime`) and `demandVehiclesPerHour`; validate a non-empty period and non-negative demand (FR-006).
+- [ ] T011 Create `HistoricalProfile` record in `src/main/java/com/ecotwins/simulation/profile/HistoricalProfile.java` wrapping `List<ProfilePeriod>`; add `double demandAt(DayType dayType, LocalTime time)`, `HistoricalProfile validate()` (full 24-hour coverage, no overlaps), and a `static HistoricalProfile constant(double demandVehiclesPerHour)` factory for tests (depends on T010; FR-006, FR-009).
+- [ ] T012 Create `VehicleMix` record in `src/main/java/com/ecotwins/simulation/model/VehicleMix.java` wrapping `Map<VehicleClass, Double>`; validate non-empty, non-negative shares summing to `1.0` within `1e-6`; expose `double shareOf(VehicleClass)` (depends on T007; FR-010).
+- [ ] T013 [P] Create `SpeedingParameters` record in `src/main/java/com/ecotwins/simulation/model/SpeedingParameters.java` with `double toleranceKph` and `double speedingProbability`; validate `toleranceKph >= 0` and probability in `[0,1]` (FR-013).
+- [ ] T014 [P] Create `CollisionParameters` record in `src/main/java/com/ecotwins/simulation/model/CollisionParameters.java` with `double probabilityPerVehiclePerTick` and `Duration blockageDuration`; validate probability in `[0,1]` and positive duration (FR-014).
+- [ ] T015 [P] Create `SensorDefinition` record in `src/main/java/com/ecotwins/simulation/model/SensorDefinition.java` with non-blank `sensorId` and `segmentId` (FR-017).
+- [ ] T016 Create `SensorReading` record in `src/main/java/com/ecotwins/simulation/model/SensorReading.java` with `readingId`, `sensorId`, `segmentId`, `LocalDateTime simulatedTimestamp`, `windowStart`, `windowEnd`, `int vehicleCount`, `double averageSpeedKph`, `double densityVehiclesPerKm`, `Map<VehicleClass,Integer> classCounts`, `int speedingCount`, `boolean blocked`, and `boolean simulated`; validate non-negative values, `windowStart < windowEnd`, class counts sum to `vehicleCount`, and `simulated == true` (depends on T007; FR-018–FR-022).
+- [ ] T017 Create `SimulationEvent` record in `src/main/java/com/ecotwins/simulation/model/SimulationEvent.java` with `eventId`, `SimulationEventType type`, `LocalDateTime simulatedTime`, `String vehicleId`, `String segmentId`, and `Map<String,String> details` (depends on T009; FR-033).
+- [ ] T018 [P] Create `Blockage` record in `src/main/java/com/ecotwins/simulation/model/Blockage.java` with `blockageId`, `segmentId`, `LocalDateTime startedAt`, `LocalDateTime endsAt`, and `String cause`; add `boolean activeAt(LocalDateTime time)` (FR-014–FR-015).
+- [ ] T019 Create `SegmentState` record in `src/main/java/com/ecotwins/simulation/model/SegmentState.java` with `segmentId`, `int vehicleCount`, `double averageSpeedKph`, `double densityVehiclesPerKm`, and `boolean blocked`; validate non-negative values (FR-012).
+- [ ] T020 Create `RunSummary` record in `src/main/java/com/ecotwins/simulation/model/RunSummary.java` with `scenarioId`, `long seed`, `LocalDateTime simulatedStart`, `simulatedEnd`, `SimulationState finalState`, `int readingsProduced`, `int vehiclesCreated`, `int speedingEvents`, `int collisionEvents`, `int blockageEvents`, and `int totalEvents` (depends on T005; FR-033).
+- [ ] T021 [P] Create `RoadSegmentView` record in `src/main/java/com/ecotwins/simulation/road/RoadSegmentView.java` with `segmentId`, `double lengthMeters`, `double speedLimitKph`, `String startJunctionId`, `String endJunctionId`, and `List<String> downstreamSegmentIds`; validate positive length and speed limit.
+- [ ] T022 [P] Create `RoadNetworkView` interface in `src/main/java/com/ecotwins/simulation/road/RoadNetworkView.java` with `List<RoadSegmentView> segments()`, `Optional<RoadSegmentView> findSegment(String segmentId)`, `List<RoadSegmentView> entrySegments()`, and `List<RoadSegmentView> downstreamSegments(String segmentId)` (FR-011).
+- [ ] T023 Create `InMemoryRoadNetwork` and `DefaultCorridorNetwork` in `src/main/java/com/ecotwins/simulation/road/InMemoryRoadNetwork.java` and `src/main/java/com/ecotwins/simulation/road/DefaultCorridorNetwork.java`; fixture segments `GATE_NORTH` (length 400 m, limit 40 kph) → `CAMPUS_ROAD` (600 m, 50) → `MID_CORRIDOR` (700 m, 60) → `HOSPITAL_ROAD` (500 m, 50) → `HOSPITAL_ENTRY` (300 m, 30), with junction IDs and downstream links; expose `static RoadNetworkView create()` (depends on T021–T022; FR-011).
+- [ ] T024 Create `SimulationScenario` record in `src/main/java/com/ecotwins/simulation/model/SimulationScenario.java` with `scenarioId`, `long seed`, `DayType dayType`, `LocalDateTime startTime`, `Duration duration`, `Duration tickInterval`, `Duration sensorInterval`, `List<SensorDefinition> sensors`, `VehicleMix vehicleMix`, `HistoricalProfile profile`, `SpeedingParameters speeding`, `CollisionParameters collision`, and `SimulationMode mode`; validate positive durations, `tickInterval <= duration`, `sensorInterval % tickInterval == 0`, non-empty unique sensor IDs, non-empty road segment references, and non-null components (depends on T005–T016; FR-002, FR-035).
+- [ ] T025 [P] Implement `SeededRandom` in `src/main/java/com/ecotwins/simulation/engine/SeededRandom.java` wrapping `java.util.Random`; expose `nextDouble()`, `nextInt(int bound)`, `nextBoolean(double probability)`, `nextLong()`, and `<T> T pick(List<T>)` (FR-003).
+- [ ] T026 Implement `SimulationClock` in `src/main/java/com/ecotwins/simulation/engine/SimulationClock.java` with `now()`, `advance()`, `endTime()`, and `isComplete()` based on scenario start, duration, and tick (depends on T024; FR-005).
+- [ ] T027 Create `SimulationContext` in `src/main/java/com/ecotwins/simulation/engine/SimulationContext.java` holding scenario, clock, road network, `SeededRandom`, mutable vehicle list, blockage map, event list, `demandCarry`, and counters; include helpers `random()`, `clock()`, `vehicles()`, `events()`, `addEvent(...)`, `nextVehicleId()`, `nextEventId()`, `activeBlockage(String segmentId)`, and `clearExpiredBlockages()` (depends on T018–T027; FR-003–FR-005).
+- [ ] T028 [P] Create `SimulationTickHook` interface in `src/main/java/com/ecotwins/simulation/engine/SimulationTickHook.java` with `void onTick(SimulationContext context)` and `default int order() { return 0; }`.
+- [ ] T029 [P] Create `ReadingPublisher` interface in `src/main/java/com/ecotwins/simulation/reading/ReadingPublisher.java` with `void publish(SensorReading reading)`.
+- [ ] T030 Implement `SensorReadingCodec` in `src/main/java/com/ecotwins/simulation/reading/SensorReadingCodec.java` using a Jackson `ObjectMapper` with `JavaTimeModule`; expose `byte[] encode(SensorReading)` and `SensorReading decode(byte[])`, and reject malformed input with `SimulationException` (depends on T016; FR-024).
+- [ ] T031 [P] Write `SensorReadingTest` in `src/test/java/com/ecotwins/simulation/model/SensorReadingTest.java` covering valid construction, class-count sum mismatch, negative counts, invalid window, and non-simulated rejection (FR-018–FR-022).
+- [ ] T032 [P] Write `SimulationScenarioTest` in `src/test/java/com/ecotwins/simulation/model/SimulationScenarioTest.java` covering invalid durations, non-positive tick, non-divisible sensor interval, empty sensors, duplicate sensor IDs, and missing profile/mix (FR-002, FR-035).
+- [ ] T033 [P] Write `HistoricalProfileTest` in `src/test/java/com/ecotwins/simulation/profile/HistoricalProfileTest.java` covering `constant(...)`, inside-period lookup, exact boundaries, and overlap/coverage validation (FR-006, FR-009).
+- [ ] T034 [P] Write `SeededRandomTest` in `src/test/java/com/ecotwins/simulation/engine/SeededRandomTest.java` covering same-seed repetition, different-seed difference, probability `0.0`/`1.0`, and `pick` bounds (FR-003–FR-004).
+- [ ] T035 [P] Write `SimulationClockTest` in `src/test/java/com/ecotwins/simulation/engine/SimulationClockTest.java` covering start time, repeated advance, end time, and completion (FR-005).
+- [ ] T036 [P] Write `InMemoryRoadNetworkTest` in `src/test/java/com/ecotwins/simulation/road/InMemoryRoadNetworkTest.java` covering segment lookup, entry segments, downstream links, and unknown segment handling (FR-011).
+- [ ] T037 [P] Write `SensorReadingCodecTest` in `src/test/java/com/ecotwins/simulation/reading/SensorReadingCodecTest.java` covering exact round trip, required fields present, and malformed input rejection (FR-024).
+
+**Checkpoint**: Foundation ready — domain records, road port, random/clock, hooks, and reading codec compile and pass unit tests.
+
+---
+
+## Phase 3: User Story 1 - Run a Repeatable Simulated Traffic Scenario (Priority: P1) 🎯 MVP
+
+**Goal**: Create vehicles from demand, move them deterministically along the corridor, and produce reproducible event streams and run state.
+
+**Independent Test**: Run a scenario twice with the same seed and confirm identical event streams, final vehicle states, and summary counts. Run with a different seed and confirm the activity differs while constraints hold.
+
+### Tests for User Story 1
+
+- [ ] T038 [P] [US1] Write `SimulationReproducibilityTest` in `src/test/java/com/ecotwins/simulation/engine/SimulationReproducibilityTest.java` covering: same scenario + seed produces identical event IDs/types/times/vehicles and identical final vehicle positions; a different seed produces a different stream (FR-003–FR-004).
+- [ ] T039 [P] [US1] Write `SimulationEngineTest` in `src/test/java/com/ecotwins/simulation/engine/SimulationEngineTest.java` covering: demand creates vehicles, vehicles move forward, vehicles leave the corridor, events are recorded, and the run summary counts match activity (FR-010–FR-012, FR-033).
+
+### Implementation for User Story 1
+
+- [ ] T040 [P] [US1] Create `SimulatedVehicle` class in `src/main/java/com/ecotwins/simulation/model/SimulatedVehicle.java` with `vehicleId`, `VehicleClass vehicleClass`, `segmentId`, `double positionMeters`, `double speedKph`, `boolean speeding`, `boolean collided`, `boolean active`, and `boolean intendedSpeeder`; provide `advanceMeters(double)`, `moveToSegment(...)`, and `deactivate()`.
+- [ ] T041 [P] [US1] Implement `VehicleFactory` in `src/main/java/com/ecotwins/simulation/engine/VehicleFactory.java` that samples a `VehicleClass` from `VehicleMix` using `SeededRandom`, assigns a deterministic `V-<counter>` ID, and marks `intendedSpeeder` using `SpeedingParameters.speedingProbability` (depends on T012, T013, T040; FR-010, FR-013).
+- [ ] T042 [US1] Implement `VehicleMovementHook` in `src/main/java/com/ecotwins/simulation/engine/VehicleMovementHook.java` (`order() = 30`): compute free-flow speed as `intendedSpeeder ? v.maxSpeed : min(v.maxSpeed, segment.speedLimit)`; apply congestion factor `1 - 0.8 * min(1.0, segmentVehicleCount / capacity)` where `capacity = max(1, floor(segment.lengthMeters / 7.0))`; stop vehicles on an active blockage; advance position by `speedKph * tickSeconds / 3600`; move to a seeded downstream segment or deactivate at corridor end; emit `VEHICLE_ENTERED`/`VEHICLE_EXITED` events (depends on T021–T027, T040; FR-011).
+- [ ] T043 [US1] Implement `TrafficDemandModel` in `src/main/java/com/ecotwins/simulation/engine/TrafficDemandModel.java` with `int vehiclesToCreate(SimulationContext context)` using `expected = demandCarry + profile.demandAt(dayType, time) * tickSeconds / 3600.0`, `count = floor(expected)`, and `demandCarry = expected - count` for repeatable demand (depends on T011, T024, T027; FR-007).
+- [ ] T044 [US1] Implement `VehicleInflowHook` in `src/main/java/com/ecotwins/simulation/engine/VehicleInflowHook.java` (`order() = 10`) that uses `TrafficDemandModel` and `VehicleFactory`, refuses to exceed `SimulationDefaults` maximum vehicles, selects an entry segment from `RoadNetworkView.entrySegments()`, skips blocked entries, and emits `VEHICLE_ENTERED` (depends on T023, T041, T043; FR-007, FR-010).
+- [ ] T045 [US1] Implement `SimulationEngine` in `src/main/java/com/ecotwins/simulation/engine/SimulationEngine.java` that holds ordered `SimulationTickHook`s, exposes `step()`, `runToCompletion()`, `context()`, and `summary()`, advances the clock once per step, invokes hooks by ascending `order()`, stops at duration, and never uses unseeded randomness (depends on T024–T028, T044; FR-003–FR-005, FR-033).
+
+**Checkpoint (MVP)**: US1 works independently — a seeded scenario creates and moves vehicles, and repeat runs produce identical simulated activity.
+
+---
+
+## Phase 4: User Story 2 - Generate Sensor Readings from Simulated Traffic (Priority: P1)
+
+**Goal**: Sample simulated vehicles into consistent Sensor Readings at configured intervals and publish them to a `ReadingPublisher`.
+
+**Independent Test**: Run a scenario with sensors and confirm one reading per sensor per interval, values consistent with the vehicles observed, zero-traffic readings valid, and paused runs emit nothing.
+
+**Depends on**: US1.
+
+### Tests for User Story 2
+
+- [ ] T046 [P] [US2] Write `SensorReadingGenerationTest` in `src/test/java/com/ecotwins/simulation/reading/SensorReadingGenerationTest.java` covering: count equals vehicles on the segment, class counts sum to total, average speed is the mean of observed speeds, density uses segment length, and every reading is labeled simulated (FR-018–FR-022).
+- [ ] T047 [P] [US2] Write `SensorSamplerTest` in `src/test/java/com/ecotwins/simulation/reading/SensorSamplerTest.java` covering: busy segment, empty segment (zero speed/density), speeding count, and blocked segment flag (FR-018–FR-020).
+- [ ] T048 [US2] Implement `SensorSampler` in `src/main/java/com/ecotwins/simulation/reading/SensorSampler.java` with `SegmentState sampleSegment(...)` and `SensorReading sample(...)`; compute count, mean speed, `density = count / (lengthMeters / 1000.0)`, class counts, speeding count, blocked flag, and deterministic `readingId = sensorId + "@" + windowEnd`; use zero for speed/density when count is zero (depends on T016, T019, T021–T023; FR-012, FR-018–FR-020).
+- [ ] T049 [US2] Implement `SensorSamplingHook` in `src/main/java/com/ecotwins/simulation/reading/SensorSamplingHook.java` (`order() = 40`) that tracks the last sample time per sensor, samples only when `now - lastSample >= sensorInterval`, publishes via `ReadingPublisher`, increments the reading counter, and prevents duplicate sensor/window readings (depends on T029, T030, T048; FR-017, FR-021, FR-023).
+- [ ] T050 [US2] Implement `InMemoryReadingPublisher` in `src/main/java/com/ecotwins/simulation/reading/InMemoryReadingPublisher.java` collecting readings in thread-safe order for tests and demos (depends on T029).
+- [ ] T051 [P] [US2] Write `SensorSamplingHookTest` in `src/test/java/com/ecotwins/simulation/reading/SensorSamplingHookTest.java` covering: interval gating, one reading per sensor per window, no duplicate readings, window start/end correctness, and no readings when the engine is not stepped (FR-017, FR-021, FR-023).
+
+**Checkpoint**: US2 works with US1 — readings are produced and consistent, and pausing the engine stops new readings.
+
+---
+
+## Phase 5: User Story 3 - Publish Readings as the Registered Demo Feed Sender (Priority: P1)
+
+**Goal**: Protect every Sensor Reading with the Phase 02 trust layer and accept only verified readings from the registered Demo Feed.
+
+**Independent Test**: Register the Demo Feed, publish a reading, verify it as the authorized consumer, and confirm unregistered, tampered, and replayed readings are rejected.
+
+**Depends on**: US2 and the Phase 02 security module.
+
+### Tests for User Story 3
+
+- [ ] T052 [P] [US3] Write `SecuredReadingPublisherTest` in `src/test/java/com/ecotwins/simulation/publish/SecuredReadingPublisherTest.java` covering: protected output does not expose plaintext, authorized verification succeeds, wrong recipient fails, tampered reading rejected, replayed reading rejected, and an unregistered sender rejected (FR-024–FR-029).
+- [ ] T053 [P] [US3] Write `ReadingPublicationFailureTest` in `src/test/java/com/ecotwins/simulation/publish/ReadingPublicationFailureTest.java` covering: publisher failure does not silently accept a reading, the failure is surfaced, and simulation state remains consistent (FR-028).
+
+### Implementation for User Story 3
+
+- [ ] T054 [US3] Implement `SecuredReadingPublisher` in `src/main/java/com/ecotwins/simulation/publish/SecuredReadingPublisher.java` that encodes a `SensorReading`, calls the Phase 02 `com.ecotwins.security` protection API with sender `demo-feed`, a configured consumer recipient, `MessageType.SENSOR_READING`, a real `Instant` timestamp, and a fresh nonce, then delivers the protected envelope; if the Phase 02 method name differs, adapt the call without weakening protection (depends on T030, T029; FR-024–FR-025).
+- [ ] T055 [US3] Implement `DemoFeedIdentity` in `src/main/java/com/ecotwins/simulation/publish/DemoFeedIdentity.java` that registers sender `demo-feed` with `SenderCategory.DEMO_FEED` through the Phase 02 registration authority when absent and exposes the sender ID; do not create duplicate senders (FR-001, FR-024).
+- [ ] T056 [US3] Implement `VerifiedReadingConsumer` in `src/main/java/com/ecotwins/simulation/publish/VerifiedReadingConsumer.java` that verifies a protected envelope with the Phase 02 verifier, decodes the payload with `SensorReadingCodec`, accepts only verified readings, and records rejection reasons without leaking plaintext (depends on T030; FR-026–FR-029).
+- [ ] T057 [P] [US3] Write `DemoFeedSecurityIntegrationTest` in `src/test/java/com/ecotwins/simulation/publish/DemoFeedSecurityIntegrationTest.java` covering the full flow: register Demo Feed → protect a generated reading → verify and decode → reject tampered, replayed, unregistered, and revoked-sender readings (FR-024–FR-029).
+
+**Checkpoint**: US3 works with US1–US2 — readings are protected in transit and only verified Demo Feed readings are accepted.
+
+---
+
+## Phase 6: User Story 4 - Use a Historical Profile to Drive Traffic Demand (Priority: P2)
+
+**Goal**: Provide realistic, repeatable demand using a validated Historical Profile with peak and off-peak periods.
+
+**Independent Test**: Run across a configured peak and off-peak period and confirm peak demand is higher; run twice and confirm the same demand pattern; reject an invalid profile.
+
+**Depends on**: US1 (demand model) and Foundational profile record.
+
+### Tests for User Story 4
+
+- [ ] T058 [P] [US4] Write `HistoricalProfileDemandTest` in `src/test/java/com/ecotwins/simulation/profile/HistoricalProfileDemandTest.java` covering: peak > off-peak, period boundary transition, and same-profile repeatability (FR-007–FR-008).
+- [ ] T059 [P] [US4] Write `HistoricalProfileValidationTest` in `src/test/java/com/ecotwins/simulation/profile/HistoricalProfileValidationTest.java` covering: gaps, overlaps, missing midnight coverage, negative demand, and invalid period ranges (FR-009, FR-035).
+- [ ] T060 [P] [US4] Write `HistoricalProfileDemandProviderTest` in `src/test/java/com/ecotwins/simulation/profile/HistoricalProfileDemandProviderTest.java` covering weekday vs weekend selection and time-of-day resolution.
+
+### Implementation for User Story 4
+
+- [ ] T061 [US4] Implement `DefaultHistoricalProfiles` in `src/main/java/com/ecotwins/simulation/profile/DefaultHistoricalProfiles.java` with full 24-hour weekday and weekend profiles; weekday example: `00:00–06:00` 120 veh/h, `06:00–08:00` 400, `08:00–10:00` 900, `10:00–16:00` 500, `16:00–18:00` 1000, `18:00–22:00` 600, `22:00–24:00` 200; weekend rates lower but with a midday peak; every profile must pass `HistoricalProfile.validate()` (depends on T011; FR-006).
+- [ ] T062 [US4] Implement `HistoricalProfileDemandProvider` in `src/main/java/com/ecotwins/simulation/profile/HistoricalProfileDemandProvider.java` with `double demandAt(LocalDateTime simulatedTime)` selecting the day type and period (depends on T008, T011; FR-007).
+- [ ] T063 [US4] Update `TrafficDemandModel` in `src/main/java/com/ecotwins/simulation/engine/TrafficDemandModel.java` to resolve demand through `HistoricalProfileDemandProvider` while preserving the existing demand-carry behavior (depends on T043, T062; FR-007–FR-008).
+
+**Checkpoint**: US4 works with US1 — demand follows the profile deterministically and invalid profiles are rejected.
+
+---
+
+## Phase 7: User Story 5 - Simulate Speeding and Collision/Blockage Conditions (Priority: P2)
+
+**Goal**: Detect simulated speeding, simulate collisions, and block segments for a configured duration without creating emergencies or Predicted Events.
+
+**Independent Test**: Configure speeding and a collision, confirm speeding counts and a segment blockage appear in readings, confirm the blockage clears, and confirm no Active Emergency or Predicted Event is created.
+
+**Depends on**: US1 and US2.
+
+### Tests for User Story 5
+
+- [ ] T064 [P] [US5] Write `SpeedingDetectionTest` in `src/test/java/com/ecotwins/simulation/engine/SpeedingDetectionTest.java` covering: speed above limit + tolerance marked speeding, speed at limit not marked, speeding count in readings, and deterministic reproduction (FR-013).
+- [ ] T065 [P] [US5] Write `CollisionBlockageTest` in `src/test/java/com/ecotwins/simulation/engine/CollisionBlockageTest.java` covering: configured collision blocks the segment, readings show blocked, blockage clears after duration, and movement resumes (FR-014–FR-015).
+- [ ] T066 [P] [US5] Write `SimulationEventIsolationTest` in `src/test/java/com/ecotwins/simulation/engine/SimulationEventIsolationTest.java` asserting that speeding, collision, and blockage events never create an Active Emergency or Predicted Event type (FR-016).
+- [ ] T067 [P] [US5] Write `CollisionDeterminismTest` in `src/test/java/com/ecotwins/simulation/engine/CollisionDeterminismTest.java` covering: same seed reproduces the same collision/blockage timing and different seeds produce different collision timing (FR-003, FR-014).
+
+### Implementation for User Story 5
+
+- [ ] T068 [US5] Implement `SpeedingEvaluator` in `src/main/java/com/ecotwins/simulation/engine/SpeedingEvaluator.java` with `boolean isSpeeding(SimulatedVehicle vehicle, RoadSegmentView segment, SpeedingParameters parameters)` using `speedKph > speedLimitKph + toleranceKph` (depends on T013, T021, T040; FR-013).
+- [ ] T069 [US5] Implement `SpeedingHook` in `src/main/java/com/ecotwins/simulation/engine/SpeedingHook.java` (`order() = 25`) that marks vehicles speeding, emits one `SPEEDING` event per newly speeding vehicle, and never mutates emergency or forecast state (depends on T017, T068; FR-013, FR-016).
+- [ ] T070 [US5] Implement `CollisionModel` in `src/main/java/com/ecotwins/simulation/engine/CollisionModel.java` with `boolean shouldCollide(SimulationContext context, SimulatedVehicle vehicle)` using the seeded random and `probabilityPerVehiclePerTick`; return false for inactive or already-collided vehicles (depends on T014, T025; FR-014).
+- [ ] T071 [US5] Implement `BlockageManager` in `src/main/java/com/ecotwins/simulation/engine/BlockageManager.java` with `startBlockage(context, segmentId, duration, cause)`, `Optional<Blockage> activeBlockage(context, segmentId)`, `boolean isBlocked(context, segmentId)`, and expiry cleanup; emit `BLOCKAGE_STARTED`/`BLOCKAGE_ENDED` events (depends on T018, T027; FR-014–FR-015).
+- [ ] T072 [US5] Implement `CollisionHook` in `src/main/java/com/ecotwins/simulation/engine/CollisionHook.java` (`order() = 20`) that checks each active vehicle with `CollisionModel`, marks exactly one collision per event, starts a blockage via `BlockageManager`, and emits `COLLISION` (depends on T070–T071; FR-014, FR-016).
+- [ ] T073 [US5] Update `VehicleMovementHook` in `src/main/java/com/ecotwins/simulation/engine/VehicleMovementHook.java` to stop vehicles on an active blockage, prevent entering a blocked downstream segment, and resume when the blockage expires (depends on T042, T071; FR-014–FR-015).
+- [ ] T074 [US5] Update `SensorSampler` and `SensorSamplingHook` in `src/main/java/com/ecotwins/simulation/reading/` to report `blocked = true` for a segment with an active blockage and include stopped vehicles in counts consistently (depends on T048–T049, T071; FR-015, FR-018).
+
+**Checkpoint**: US5 works with US1–US2 — speeding and blockages are observable, deterministic, and isolated from emergency/forecast domains.
+
+---
+
+## Phase 8: User Story 6 - Control the Simulation Lifecycle (Priority: P3)
+
+**Goal**: Start, pause, resume, stop, and reset a simulation with valid state transitions, status reporting, and complete run summaries.
+
+**Independent Test**: Start, pause, resume, stop, and reset a run; confirm no readings while paused, simulated time resumes correctly, invalid transitions are rejected, and a summary is produced.
+
+**Depends on**: US1–US5.
+
+### Tests for User Story 6
+
+- [ ] T075 [P] [US6] Write `SimulationLifecycleTest` in `src/test/java/com/ecotwins/simulation/lifecycle/SimulationLifecycleTest.java` covering: valid transitions, pause stops progress, resume continues from the same time, stop finalizes, and reset clears run state (FR-030–FR-034).
+- [ ] T076 [P] [US6] Write `SimulationStateSafetyTest` in `src/test/java/com/ecotwins/simulation/lifecycle/SimulationStateSafetyTest.java` covering: pause when stopped, resume when running, start when running, reset during run, and invalid scenario start; each rejection leaves state unchanged (FR-034).
+- [ ] T077 [P] [US6] Write `SimulationRunnerTest` in `src/test/java/com/ecotwins/simulation/lifecycle/SimulationRunnerTest.java` covering: accelerated completion of a short scenario, state becomes `COMPLETED`, and a summary is available (FR-030, FR-033).
+- [ ] T078 [US6] Write `SimulationControlIntegrationTest` in `src/test/java/com/ecotwins/simulation/lifecycle/SimulationControlIntegrationTest.java` covering: pause prevents new readings, resume produces readings again, stop produces a summary whose counts match produced activity (FR-021, FR-030–FR-033).
+
+### Implementation for User Story 6
+
+- [ ] T079 [US6] Create `SimulationStatus` record in `src/main/java/com/ecotwins/simulation/lifecycle/SimulationStatus.java` with `scenarioId`, `SimulationState state`, `LocalDateTime simulatedTime`, `double progressPercent`, `int readingsProduced`, and `boolean blockedSegmentsPresent` (depends on T005).
+- [ ] T080 [US6] Implement `SimulationController` in `src/main/java/com/ecotwins/simulation/lifecycle/SimulationController.java` owning a `SimulationEngine`; expose `start(SimulationScenario)`, `step()`, `pause()`, `resume()`, `stop()`, `reset()`, and `status()`; enforce only these transitions: `STOPPED→RUNNING`, `RUNNING→PAUSED`, `PAUSED→RUNNING`, `RUNNING/PAUSED→STOPPED`, `COMPLETED/STOPPED→STOPPED` on reset; reject everything else without mutation (depends on T045, T079; FR-030–FR-034).
+- [ ] T081 [US6] Implement `SimulationRunner` in `src/main/java/com/ecotwins/simulation/lifecycle/SimulationRunner.java` with `runToCompletion()` for `ACCELERATED` mode and a real-time loop for `REAL_TIME` mode using the configured run-speed multiplier; delegate all state changes to `SimulationController` (depends on T080; FR-030, FR-032).
+- [ ] T082 [US6] Integrate run summary and status into `SimulationEngine` and `SimulationController` in `src/main/java/com/ecotwins/simulation/engine/SimulationEngine.java` and `src/main/java/com/ecotwins/simulation/lifecycle/SimulationController.java`; ensure `COMPLETED` is set at duration and `RunSummary` counts always match produced events/readings (depends on T020, T045, T080; FR-032–FR-033).
+
+**Checkpoint**: US6 works with all prior stories — a complete simulation can be controlled and summarized.
+
+---
+
+## Phase 9: Polish & Cross-Cutting Concerns
+
+**Purpose**: Facade, documentation, end-to-end verification, performance, and hardening.
+
+- [ ] T083 [P] Implement `DemoFeedFacade` in `src/main/java/com/ecotwins/simulation/DemoFeedFacade.java` wiring `DefaultCorridorNetwork`, `DefaultHistoricalProfiles`, `SimulationScenario`, `SimulationController`, `SensorSamplingHook`, `InMemoryReadingPublisher` (or `SecuredReadingPublisher`), and `SimulationRunner` behind one entry point for demo use.
+- [ ] T084 [P] Write `docs/demo-feed-simulation.md` documenting hook order, deterministic IDs, demand-carry formula, speed/congestion formula, collision/blockage rules, default profiles/defaults, seeded-reproducibility limits (encrypted bytes vary), Phase 01/02 integration, and explicit statement that simulated speeding/collisions are not emergencies or Predicted Events.
+- [ ] T085 Write `DemoFeedEndToEndTest` in `src/test/java/com/ecotwins/simulation/DemoFeedEndToEndTest.java` covering: build scenario → register Demo Feed → run to completion → collect verified readings → confirm reproducibility with the same seed → confirm summary counts match activity (FR-001–FR-035).
+- [ ] T086 [P] Write `SimulationPerformanceTest` in `src/test/java/com/ecotwins/simulation/SimulationPerformanceTest.java` confirming a 24-hour simulated scenario completes in accelerated mode within 3 minutes on the local test environment and produces the expected number of readings (SC-003).
+- [ ] T087 Perform robustness hardening across `src/main/java/com/ecotwins/simulation/`: fail closed on publisher failure, never advance state after a rejected lifecycle action, validate reading consistency before publishing, avoid unbounded event/vehicle growth, and ensure no plaintext or secrets appear in logs/exceptions.
+- [ ] T088 Run `mvn test` from the repository root (`pom.xml`) and fix all compilation and test failures until the suite is green.
+- [ ] T089 Review `specs/002-demo-feed-traffic-simulation/spec.md` against the implementation and record remaining FR/SC gaps in `docs/demo-feed-simulation.md`; do not silently expand scope into later phases.
+
+---
+
+## Dependencies & Execution Order
+
+### Phase Dependencies
+
+- **Phase 1 (Setup)**: Starts immediately.
+- **Phase 2 (Foundational)**: Depends on Setup; blocks every user story.
+- **Phase 3 (US1)**: Depends on Foundational; delivers the MVP.
+- **Phase 4 (US2)**: Depends on US1.
+- **Phase 5 (US3)**: Depends on US2 and the Phase 02 security module.
+- **Phase 6 (US4)**: Depends on US1.
+- **Phase 7 (US5)**: Depends on US1 and US2.
+- **Phase 8 (US6)**: Depends on US1–US5.
+- **Phase 9 (Polish)**: Depends on all desired user stories.
+
+### User Story Dependencies
+
+- **US1 (P1)**: No dependency on other stories after Foundational; MVP.
+- **US2 (P1)**: Requires US1 vehicles and engine.
+- **US3 (P1)**: Requires US2 readings and Phase 02.
+- **US4 (P2)**: Requires US1 demand model; can run in parallel with US2/US3 once US1 exists.
+- **US5 (P2)**: Requires US1 movement and US2 sensor sampling.
+- **US6 (P3)**: Requires US1–US5 for complete status/summary behavior.
+
+### Within Each User Story
+
+- Tests are listed first. Java tests that reference not-yet-created classes will not compile until the phase's implementation tasks exist; run `mvn test` after completing the phase's implementation tasks.
+- Models/records before services; services before integration.
+- Finish the phase checkpoint before moving to the next priority.
+
+### Parallel Opportunities
+
+- Setup: T003 and T004 in parallel after T001–T002.
+- Foundational: T005–T010, T013–T015, T021–T022, T025, T028–T029 in parallel; T011 after T010; T012 after T007; T016–T017 after their enums; T018–T020 and T023–T024 after their inputs; T026–T027 after T024; T030 after T016; T031–T037 tests in parallel once their targets exist.
+- US1: T038–T039 tests in parallel; T040–T041 in parallel; T042–T044 depend on T040–T043; T045 last.
+- US2: T046–T047 tests in parallel; T048 then T049; T050 and T051 in parallel after T049.
+- US3: T052–T053 tests in parallel; T054–T056 can run in parallel where Phase 02 APIs exist; T057 after T054–T056.
+- US4: T058–T060 tests in parallel; T061–T063 sequential.
+- US5: T064–T067 tests in parallel; T068–T072 sequential where dependent; T073–T074 after T071.
+- US6: T075–T077 tests in parallel; T079–T082 sequential; T078 after T080.
+- Polish: T083, T084, T086 in parallel; T085 after US1–US6; T087–T089 last.
+
+---
+
+## Parallel Example: User Story 1
+
+```bash
+# After Foundational is complete:
+Task: "Write SimulationReproducibilityTest in src/test/java/com/ecotwins/simulation/engine/SimulationReproducibilityTest.java"
+Task: "Write SimulationEngineTest in src/test/java/com/ecotwins/simulation/engine/SimulationEngineTest.java"
+Task: "Create SimulatedVehicle class in src/main/java/com/ecotwins/simulation/model/SimulatedVehicle.java"
+Task: "Implement VehicleFactory in src/main/java/com/ecotwins/simulation/engine/VehicleFactory.java"
+```
+
+## Parallel Example: User Story 5
+
+```bash
+# After US1 and US2 are complete:
+Task: "Write SpeedingDetectionTest in src/test/java/com/ecotwins/simulation/engine/SpeedingDetectionTest.java"
+Task: "Write CollisionBlockageTest in src/test/java/com/ecotwins/simulation/engine/CollisionBlockageTest.java"
+Task: "Implement SpeedingEvaluator in src/main/java/com/ecotwins/simulation/engine/SpeedingEvaluator.java"
+Task: "Implement CollisionModel in src/main/java/com/ecotwins/simulation/engine/CollisionModel.java"
+```
+
+---
+
+## Implementation Strategy
+
+### MVP First (US1 Only)
+
+1. Complete Phase 1 (T001–T004).
+2. Complete Phase 2 (T005–T037).
+3. Complete Phase 3 (US1, T038–T045).
+4. **STOP and VALIDATE**: run `mvn test`; confirm reproducibility and vehicle movement tests pass.
+5. The MVP proves repeatable simulated traffic activity.
+
+### Incremental Delivery
+
+1. Foundation + US1 → repeatable vehicle activity (MVP).
+2. Add US2 → consistent Sensor Readings.
+3. Add US3 → protected Demo Feed publication (requires Phase 02).
+4. Add US4 → Historical Profile-driven demand.
+5. Add US5 → speeding and collision/blockage conditions.
+6. Add US6 → lifecycle control and summaries.
+7. Polish → facade, documentation, end-to-end and performance tests.
+
+### Notes for a Lower-Cost Model
+
+- Follow task order and do not skip Phase 2.
+- Use the exact package names and file paths in the tasks.
+- Use one seeded `Random` per run; never use `Math.random()` or random UUIDs for simulation content.
+- Keep hook execution deterministic by sorting on `order()` and preserving insertion order for equal orders.
+- Never create emergency or forecast domain types in this feature.
+- On a publishing or verification failure, do not silently accept data.
+- Run `mvn test` after each phase and fix failures before advancing.
+
+---
+
+## Requirement Traceability (summary)
+
+| Requirements | Primary tasks |
+|---|---|
+| FR-001, FR-024–FR-029 (Demo Feed sender, protection, verification) | T054–T057, T085 |
+| FR-002, FR-035 (scenario configuration and validation) | T024, T032 |
+| FR-003–FR-005 (seeded repeatability, simulated vs real time) | T025, T038, T045 |
+| FR-006–FR-009 (Historical Profile and demand) | T010–T011, T033, T058–T063 |
+| FR-010–FR-012 (vehicle classes, movement, density/speed) | T007, T040–T044, T048 |
+| FR-013 (speeding) | T068–T069, T064 |
+| FR-014–FR-016 (collision, blockage, no emergencies) | T070–T074, T065–T066 |
+| FR-017–FR-023 (readings, consistency, ordering) | T016, T030, T046–T051 |
+| FR-030–FR-034 (lifecycle, status, summary) | T075–T082 |
+| SC-001–SC-012 | T038, T057, T064–T067, T075–T078, T085–T086 |
