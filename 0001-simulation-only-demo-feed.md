@@ -1,0 +1,3 @@
+# Simulation-only demo with a Demo Feed instead of real sensors
+
+Real sensors and cameras are unavailable because of cost, and the project's goal is to implement algorithms, data structures and cryptographic operations in Java. Traffic is therefore produced by a Demo Feed, which is a Registered Sender whose Sensor Readings are encrypted and verified exactly like a real source's, so a real sensor could replace it later without changing the pipeline. Only the road geometry is real (Google Earth coordinates); traffic volumes come from an assumed or hand-counted Historical Profile, and every reported result is a demo result against the Baseline Signal Plan.
