@@ -1,0 +1,323 @@
+# Tasks: Emergency Reporting & Authentication
+
+**Input**: Design documents from `/specs/005-emergency-reporting-authentication/`
+**Prerequisites**: `spec.md` (required), root `plan.md` (required), `.specify/memory/constitution.md`, Phase 02 (`specs/001-crypto-sender-management/tasks.md`), Phase 01 segment fixture, Phase 03/04 boundaries
+
+**Tests**: Included as required by Constitution Principle X. Write each test first, verify it fails, then implement.
+
+**Organization**: Tasks are grouped by user story so each P1 story can be implemented and tested independently.
+
+---
+
+## Hard Prerequisites and Implementation Assumptions
+
+**No feature-local `plan.md`, `data-model.md`, `contracts/`, or `research.md` exists for this feature.** `setup-tasks.sh` reports `plan.md not found`; this is expected. Implement directly from this file, the feature `spec.md`, root `plan.md`, and the constitution. Do not invent prioritization, routing, Rescue Routes, Rescue Time, resolution, dashboards, or UI.
+
+**Phase 02 dependency**: Phase 02 supplies registered-sender status, sender categories, protected messages, signature verification, freshness/replay checks, `AdministratorDecision`, decision signing/verification, and audit logging. If real Phase 02 method names differ, adapt **only** `Phase02EmergencyTrustAdapter` and `Phase02EmergencyAuditAdapter`; domain interfaces and tests below must stay unchanged.
+
+**Language/build**: Java 17, Maven, JUnit 5, Jackson with `JavaTimeModule`. Root `pom.xml` does not exist yet; create it. Main sources: `src/main/java/com/ecotwins/emergency/`. Test sources: `src/test/java/com/ecotwins/emergency/`.
+
+**Base package**: `com.ecotwins.emergency`, subpackages `config`, `error`, `model`, `validation`, `trust`, `intake`, `acceptance`, `confirmation`, `lifecycle`, `active`, `audit`, `integration`.
+
+**Time**: simulated domain time is `LocalDateTime`; real security/audit time is `Instant`. Never use `LocalDateTime.now()` or wall-clock time inside domain services; pass both values explicitly from callers/tests.
+
+**Domain values**:
+- `ReportSourceType`: `INSTITUTIONAL_SENDER`, `DRIVER`.
+- `EmergencySeverity`: `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`; `rank()` returns `0..3`.
+- `ReportState`: `PENDING_CONFIRMATION`, `ACCEPTED`, `REJECTED`, `EXPIRED`.
+- `ActiveEmergencyState`: `ACTIVE`.
+- `EmergencyDefaults`: `DRIVER_CONFIRMATION_WINDOW = Duration.ofMinutes(10)`, `FUTURE_TIMESTAMP_TOLERANCE = Duration.ofMinutes(5)`, `MAX_DESCRIPTION_LENGTH = 2000`.
+
+**Segments**: use the modeled corridor fixture IDs `GATE_NORTH`, `CAMPUS_ROAD`, `MID_CORRIDOR`, `HOSPITAL_ROAD`, `HOSPITAL_ENTRY`, `CORRIDOR_BYPASS`. Unknown, blank, or decommissioned IDs are rejected.
+
+**Report content hash** (`ReportContentHasher`): SHA-256 over UTF-8
+`reportId + "|" + senderId + "|" + sourceType.name() + "|" + segmentId + "|" + severity.name() + "|" + description + "|" + reportedAt.toString() + "|" + version`
+returned as lowercase hex. Decisions bind to `reportId`, `version`, and this hash.
+
+**Core records/interfaces** (create exactly these names/signatures unless a later task explicitly expands them):
+- `EmergencyReport(String reportId, String senderId, ReportSourceType sourceType, String segmentId, EmergencySeverity severity, String description, LocalDateTime reportedAt, int version)`.
+- `ProtectedReportEnvelope(String senderId, String recipientId, byte[] wrappedKey, byte[] iv, byte[] encryptedPayload, Instant timestamp, String nonce, byte[] signature)`.
+- `VerifiedReport(EmergencyReport report, ReportSourceType sourceType, String senderId, int version, String contentHash, Instant verifiedAt)`.
+- `ReportVerificationResult(boolean accepted, ReportRejectionReason reason, VerifiedReport verifiedReport)`; `accepted()` is true only when `verifiedReport` is non-null and `reason` is null.
+- `ReportRecord(EmergencyReport report, ReportState state, Instant receivedAt, LocalDateTime receivedSimulatedAt, String decisionId, Instant decidedAt, String activeEmergencyId, String rejectionReason)` with `withAccepted(...)`, `withRejected(...)`, `withExpired(...)`, `withPending(...)`, and `isExpired(LocalDateTime now, Duration window)`.
+- `ActiveEmergency(String activeEmergencyId, String acceptedReportId, String segmentId, EmergencySeverity severity, LocalDateTime acceptedSimulatedAt, Instant acceptedAt, ActiveEmergencyState state)`.
+- `DecisionCheck(boolean accepted, ReportRejectionReason reason, String decisionId)`.
+- `ReportStore`: `Optional<ReportRecord> find(String reportId)`, `Optional<ReportRecord> findVersion(String reportId, int version)`, `List<ReportRecord> all()`, `List<ReportRecord> byState(ReportState state)`, `void save(ReportRecord record)`.
+- `ActiveEmergencyStore`: `Optional<ActiveEmergency> find(String activeEmergencyId)`, `Optional<ActiveEmergency> findByReport(String reportId)`, `List<ActiveEmergency> all()`, `void save(ActiveEmergency emergency)`, `void delete(String activeEmergencyId)`.
+- `EmergencyTrustGateway`:
+  - `ProtectedReportEnvelope protect(EmergencyReport report, Instant timestamp, String nonce)`
+  - `ReportVerificationResult verify(ProtectedReportEnvelope envelope, Instant now)`
+  - `AdministratorDecision signConfirmation(String administratorId, String reportId, int reportVersion, String contentHash, boolean approve, Instant timestamp, String nonce)`
+  - `DecisionCheck verifyConfirmation(AdministratorDecision decision, String reportId, int reportVersion, String contentHash, Instant now)`
+- `EmergencyAuditPort.record(EmergencyAuditEvent event)`; `EmergencyAuditEvent(String eventId, String action, String reportId, String senderId, ReportSourceType sourceType, String actor, LocalDateTime simulatedTime, Instant realTime, String outcome, String reasonDetail)`.
+- `EmergencyActivationService`:
+  - `ReportRecord markPending(VerifiedReport verified, LocalDateTime simulatedNow, Instant now)`
+  - `ReportRecord accept(ReportRecord pending, String decisionId, LocalDateTime simulatedNow, Instant now)`
+  - `ReportRecord reject(ReportRecord pending, String decisionId, String reason, LocalDateTime simulatedNow, Instant now)`
+  - `ReportRecord expire(ReportRecord pending, LocalDateTime simulatedNow, Instant now)`
+- `ReportIntakeService.intake(ProtectedReportEnvelope envelope, LocalDateTime simulatedNow, Instant now)` returns `ReportVerificationResult`.
+- `InstitutionalAcceptanceService.accept(VerifiedReport verified, LocalDateTime simulatedNow, Instant now)` returns `ReportRecord`.
+- `DriverConfirmationService.markPending(VerifiedReport verified, LocalDateTime simulatedNow, Instant now)` and `DriverConfirmationService.decide(String reportId, AdministratorDecision decision, LocalDateTime simulatedNow, Instant now)` return `ReportRecord`.
+- `DriverReportExpiryService.expirePending(LocalDateTime simulatedNow, Instant now)` returns `List<ReportRecord>`.
+- `EmergencyFacade`: `ReportVerificationResult verifyReport(ProtectedReportEnvelope envelope, LocalDateTime simulatedNow, Instant now)`, `ReportRecord submit(...)`, `ReportRecord decideDriverReport(...)`, `List<ReportRecord> expirePending(...)`, `Optional<ReportRecord> report(...)`, `Optional<ActiveEmergency> activeEmergency(...)`, `List<ActiveEmergency> activeEmergencies()`.
+- `Phase 02 AdministratorDecision`: read `decisionId()`, `decisionType()` (`APPROVE` or `REJECT`), `attributes()` (must include `reportId`, `reportVersion`, `contentHash`, `timestamp`, `oneTimeNumber`) and `signature()`. Adapt only inside the Phase 02 trust adapter.
+
+**Acceptance invariants**: only `ReportState.ACCEPTED` may own an `ActiveEmergency`; active ID is deterministic `AE-<reportId>`; acceptance and active creation occur under a per-report lock; on active-store failure remove any partial active record, leave the report pending/unchanged, audit failure, and throw. Duplicate submissions with the same report ID/version must not create a second active emergency; conflicting content for the same ID/version is rejected.
+
+**Audit privacy**: audit and log records may contain IDs, categories, states, reasons, timestamps, and decision references, but never descriptions, plaintext payloads, keys, nonces as secrets, or protected bytes.
+
+---
+
+## Phase 1: Setup (Shared Infrastructure)
+
+- [ ] T001 Create `pom.xml` with Java 17, JUnit 5, Jackson databind, Jackson `JavaTimeModule`, and Maven Surefire configured for `src/test/java`.
+- [ ] T002 Create package folders under `src/main/java/com/ecotwins/emergency/` and `src/test/java/com/ecotwins/emergency/`; add `package-info.java` to each main package.
+- [ ] T003 [P] Create `src/main/java/com/ecotwins/emergency/error/EmergencyException.java` and `EmergencyConfigurationException.java` extending `RuntimeException`.
+- [ ] T004 [P] Create `src/main/java/com/ecotwins/emergency/config/EmergencyDefaults.java` with the three constants from the assumptions.
+- [ ] T005 [P] Create `src/main/java/com/ecotwins/emergency/error/ReportRejectionReason.java` with values `UNREGISTERED`, `SUSPENDED_OR_REVOKED`, `WRONG_CATEGORY`, `INVALID_PROTECTION`, `INVALID_SIGNATURE`, `TAMPERED`, `STALE`, `REPLAYED`, `MALFORMED`, `MISSING_FIELD`, `UNKNOWN_SEGMENT`, `INVALID_SEVERITY`, `FUTURE_TIMESTAMP`, `DUPLICATE_CONFLICT`, `REPORT_EXPIRED`, `DECISION_INVALID`, `UNAUTHORIZED_DECISION`, `WRONG_REPORT_BINDING`, `INVALID_STATE`, `ACTIVATION_FAILED`.
+- [ ] T006 Create `src/main/java/com/ecotwins/emergency/error/ReportRejectedException.java` with `ReportRejectionReason reason()` and message, depending on T005.
+
+---
+
+## Phase 2: Foundational (Blocking Prerequisites)
+
+**Purpose**: Domain model, in-memory stores, trust/audit ports, validation, and shared fixtures required by every story.
+
+- [ ] T007 [P] Create `src/main/java/com/ecotwins/emergency/model/ReportSourceType.java` with `INSTITUTIONAL_SENDER`, `DRIVER`.
+- [ ] T008 [P] Create `src/main/java/com/ecotwins/emergency/model/EmergencySeverity.java` with `LOW`, `MEDIUM`, `HIGH`, `CRITICAL` and `int rank()`.
+- [ ] T009 [P] Create `src/main/java/com/ecotwins/emergency/model/ReportState.java` with the four lifecycle states.
+- [ ] T010 [P] Create `src/main/java/com/ecotwins/emergency/model/ActiveEmergencyState.java` with `ACTIVE`.
+- [ ] T011 [P] Create `src/main/java/com/ecotwins/emergency/model/EmergencyReport.java` record with the fields/signature in assumptions; validate nonblank IDs/segment/description, description length <= `MAX_DESCRIPTION_LENGTH`, non-null severity/source/time, and `version >= 1`.
+- [ ] T012 [P] Create `src/main/java/com/ecotwins/emergency/model/ProtectedReportEnvelope.java` record with the fields in assumptions; defensively copy byte arrays and validate nonblank sender/recipient/nonce, non-null arrays/timestamp.
+- [ ] T013 [P] Create `src/main/java/com/ecotwins/emergency/model/VerifiedReport.java` record with the fields in assumptions; defensively copy nothing mutable except record references; validate non-null report/hash/time.
+- [ ] T014 [P] Create `src/main/java/com/ecotwins/emergency/model/ReportVerificationResult.java` record with `accepted(...)`, `rejected(ReportRejectionReason)` factories and invariant that accepted implies non-null verified report and null reason.
+- [ ] T015 [P] Create `src/main/java/com/ecotwins/emergency/model/ReportRecord.java` record with fields, transition helpers, and `isExpired(LocalDateTime now, Duration window)` using `receivedSimulatedAt.plus(window)`; terminal states cannot be changed by helpers.
+- [ ] T016 [P] Create `src/main/java/com/ecotwins/emergency/model/ActiveEmergency.java` record with the fields in assumptions.
+- [ ] T017 [P] Create `src/main/java/com/ecotwins/emergency/model/DecisionCheck.java` record with `accepted(...)`, `rejected(...)` factories.
+- [ ] T018 [P] Create `src/main/java/com/ecotwins/emergency/model/ReportContentHasher.java` with `String hash(EmergencyReport report)` implementing the exact formula and lowercase hex.
+- [ ] T019 [P] Create `src/main/java/com/ecotwins/emergency/validation/CorridorSegmentPort.java` with `boolean contains(String segmentId)` and `Set<String> segmentIds()`.
+- [ ] T020 [P] Create `src/main/java/com/ecotwins/emergency/validation/DefaultCorridorSegments.java` implementing the port with the six fixture IDs; return an immutable set and handle blank/unknown IDs as false.
+- [ ] T021 [P] Create `src/main/java/com/ecotwins/emergency/trust/ReportPayloadCodec.java` using Jackson + `JavaTimeModule`; `byte[] encode(EmergencyReport)` and `EmergencyReport decode(byte[])`; wrap failures as `ReportRejectedException(MALFORMED)`.
+- [ ] T022 [P] Create `src/main/java/com/ecotwins/emergency/trust/EmergencyTrustGateway.java` with the four methods in assumptions.
+- [ ] T023 [P] Create `src/main/java/com/ecotwins/emergency/audit/EmergencyAuditEvent.java` record with the fields in assumptions; reject null IDs/action/outcome.
+- [ ] T024 [P] Create `src/main/java/com/ecotwins/emergency/audit/EmergencyAuditPort.java` with `void record(EmergencyAuditEvent event)`.
+- [ ] T025 [P] Create `src/main/java/com/ecotwins/emergency/audit/InMemoryEmergencyAuditPort.java` implementing the port with a thread-safe append-only `List<EmergencyAuditEvent>` and `List<EmergencyAuditEvent> events()` returning an immutable copy.
+- [ ] T026 [P] Create `src/main/java/com/ecotwins/emergency/model/ReportStore.java` with the methods in assumptions.
+- [ ] T027 [P] Create `src/main/java/com/ecotwins/emergency/model/InMemoryReportStore.java`; thread-safe, insertion-ordered, reject `null`, reject conflicting save for the same `reportId`/`version` with different content hash, and allow idempotent save of the same record.
+- [ ] T028 [P] Create `src/main/java/com/ecotwins/emergency/active/ActiveEmergencyStore.java` with the methods in assumptions.
+- [ ] T029 [P] Create `src/main/java/com/ecotwins/emergency/active/InMemoryActiveEmergencyStore.java`; thread-safe, reject a second active for the same `acceptedReportId`, support `delete` for rollback, and return immutable lists.
+- [ ] T030 Create `src/main/java/com/ecotwins/emergency/validation/EmergencyReportValidator.java` depending on `CorridorSegmentPort`; `void validate(VerifiedReport verified, LocalDateTime simulatedNow)` throws `ReportRejectedException` for blank/missing fields, unknown segment, invalid severity, report version < 1, future `reportedAt` beyond tolerance, or description length > max.
+- [ ] T031 [P] Write `src/test/java/com/ecotwins/emergency/model/EmergencyModelTest.java` for valid construction, blank field rejection, description length, source/severity ranks, record transition helpers, terminal-state preservation, and expiry boundary at exactly window and one second after.
+- [ ] T032 [P] Write `src/test/java/com/ecotwins/emergency/model/ReportContentHasherTest.java` with known SHA-256 vectors, field-order sensitivity, description whitespace sensitivity, and version sensitivity.
+- [ ] T033 [P] Write `src/test/java/com/ecotwins/emergency/trust/ReportPayloadCodecTest.java` for round-trip equality of every field, malformed bytes, and unsupported content rejection.
+- [ ] T034 [P] Write `src/test/java/com/ecotwins/emergency/model/ReportStoreTest.java` for save/find, by-state filtering, duplicate identical save, conflicting content rejection, and immutable list results.
+- [ ] T035 [P] Write `src/test/java/com/ecotwins/emergency/active/ActiveEmergencyStoreTest.java` for save/find by ID/report, duplicate active rejection, rollback delete, and immutable list results.
+- [ ] T036 [P] Write `src/test/java/com/ecotwins/emergency/validation/EmergencyReportValidatorTest.java` for each accepted segment, unknown segment, future tolerance boundary, invalid severity, missing fields, and description length.
+- [ ] T037 [P] Create `src/test/java/com/ecotwins/emergency/support/EmergencyTestFixtures.java` with builders for institutional/driver reports, protected envelopes, verified reports, administrator decisions (`APPROVE`/`REJECT` attributes), and fixed simulated/real clocks.
+- [ ] T038 [P] Write `src/test/java/com/ecotwins/emergency/audit/InMemoryEmergencyAuditPortTest.java` for append-only ordering, immutable copies, and no mutation of stored events.
+
+**Checkpoint**: Domain model, stores, validator, ports, and fixtures compile and unit tests pass.
+
+---
+
+## Phase 3: User Story 1 - Securely Submit an Emergency Report (Priority: P1)
+
+**Goal**: Verify protected sender, confidentiality/integrity, freshness/replay, category, and required content before any report is processed.
+
+**Independent Test**: Valid institutional and driver envelopes verify successfully; unregistered, suspended/revoked, wrong-category, tampered, stale, replayed, malformed, and unknown-segment reports are rejected with no report record or active emergency created.
+
+### Tests for User Story 1
+
+- [ ] T039 [P] [US1] Write `src/test/java/com/ecotwins/emergency/integration/Phase02EmergencyTrustAdapterTest.java`; use Phase 02 fixtures to prove valid protections verify, tampered/stale/replayed/invalid-signature reject, and Phase 02 method differences stay confined to the adapter.
+- [ ] T040 [P] [US1] Write `src/test/java/com/ecotwins/emergency/intake/ReportIntakeServiceTest.java`; valid institutional and driver envelopes return accepted results with correct `sourceType`, sender, version, content hash, and verified time.
+- [ ] T041 [P] [US1] Write `src/test/java/com/ecotwins/emergency/intake/ReportIntakeRejectionTest.java`; one test per rejection reason, ensuring no `ReportRecord` is saved and no `ActiveEmergency` exists after each rejection.
+- [ ] T042 [P] [US1] Write `src/test/java/com/ecotwins/emergency/intake/ReportIntakeIsolationTest.java`; wrong-category sender (Administrator, Demo Feed, Signal Controller, unknown) and tampered envelope produce no processing artifacts.
+
+### Implementation for User Story 1
+
+- [ ] T043 [US1] Create `src/main/java/com/ecotwins/emergency/integration/Phase02EmergencyTrustAdapter.java` implementing `EmergencyTrustGateway`; map Phase 02 protected messages, sender status/category, `MessageType.EMERGENCY_REPORT`, signature/freshness/replay checks, report codec, and decision signing/verification. Verify before decoding plaintext; return `ReportRejectionReason` values without processing rejected content.
+- [ ] T044 [US1] Create `src/main/java/com/ecotwins/emergency/intake/ReportIntakeService.java` with `ReportVerificationResult intake(ProtectedReportEnvelope envelope, LocalDateTime simulatedNow, Instant now)`; call trust gateway, validate decoded report via `EmergencyReportValidator` using the supplied simulated now, catch validation failures and return a rejection result, compute `ReportContentHasher`, audit `REPORT_VERIFIED` or `REPORT_REJECTED`, and never persist on rejection.
+- [ ] T045 [US1] Create `src/main/java/com/ecotwins/emergency/EmergencyFacade.java` with constructor wiring stores/ports and `ReportVerificationResult verifyReport(ProtectedReportEnvelope envelope, LocalDateTime simulatedNow, Instant now)` delegating to `ReportIntakeService`; no acceptance side effects in this task.
+- [ ] T046 [US1] Add `src/test/java/com/ecotwins/emergency/support/TestEmergencyTrustGateway.java`; deterministic fake for intake tests that can return verified reports or configured rejections, and a default in-memory audit port. Ensure production code never uses this fake.
+
+**Checkpoint**: Secure verification works independently and rejection never creates state.
+
+---
+
+## Phase 4: User Story 2 - Automatically Accept Institutional Emergency Reports (Priority: P1)
+
+**Goal**: Authentic institutional reports are accepted automatically and atomically create exactly one Active Emergency.
+
+**Independent Test**: A valid institutional verified report becomes `ACCEPTED` with one active emergency; invalid/replayed institutional reports create none; repeated submission creates no second active.
+
+### Tests for User Story 2
+
+- [ ] T047 [P] [US2] Write `src/test/java/com/ecotwins/emergency/acceptance/InstitutionalAcceptanceServiceTest.java`; valid institutional verified report becomes accepted, records receiver/time, and creates one active emergency with `AE-<reportId>`.
+- [ ] T048 [P] [US2] Write `src/test/java/com/ecotwins/emergency/active/ActiveEmergencyCreationTest.java`; verify active fields (report, segment, severity, acceptance time, `ACTIVE`) and deterministic active ID.
+- [ ] T049 [P] [US2] Write `src/test/java/com/ecotwins/emergency/acceptance/InstitutionalIdempotencyTest.java`; accepting the same report/version twice returns the existing accepted record and creates no second active.
+- [ ] T050 [P] [US2] Write `src/test/java/com/ecotwins/emergency/acceptance/InstitutionalIsolationTest.java`; rejected/unverified reports and driver reports cannot use institutional acceptance and never create active emergencies.
+
+### Implementation for User Story 2
+
+- [ ] T051 [US2] Create `src/main/java/com/ecotwins/emergency/active/ActiveEmergencyFactory.java`; `ActiveEmergency create(ReportRecord acceptedReport, LocalDateTime simulatedNow, Instant now)` with ID `AE-<reportId>`, exact segment/severity, and `ACTIVE` state.
+- [ ] T052 [US2] Create `src/main/java/com/ecotwins/emergency/acceptance/EmergencyActivationService.java` implementing `markPending` and `accept` from assumptions; use a per-report lock, persist active first then accepted report, rollback active on save failure, audit `ACTIVE_EMERGENCY_CREATED`/`ACTIVATION_FAILED`, and enforce one active per report.
+- [ ] T053 [US2] Create `src/main/java/com/ecotwins/emergency/acceptance/InstitutionalAcceptanceService.java`; require `ReportSourceType.INSTITUTIONAL_SENDER`, call `markPending` then `accept` with decision ID `INSTITUTIONAL_AUTO`, and audit `REPORT_ACCEPTED`.
+- [ ] T054 [US2] Update `src/main/java/com/ecotwins/emergency/EmergencyFacade.java` with `ReportRecord submit(ProtectedReportEnvelope envelope, LocalDateTime simulatedNow, Instant now)` and institutional routing; for verified institutional reports call `InstitutionalAcceptanceService`; keep driver routing unimplemented until US3 and fail closed.
+- [ ] T055 [US2] Add `src/test/java/com/ecotwins/emergency/acceptance/InstitutionalFacadeTest.java` covering facade institutional submission and ensuring `ReportVerificationResult` rejection creates no `ReportRecord` or active emergency.
+
+**Checkpoint**: Institutional fast path is automatic, idempotent, and atomic.
+
+---
+
+## Phase 5: User Story 3 - Administrator Confirmation of Driver Reports (Priority: P1)
+
+**Goal**: Driver reports stay pending until a valid signed Administrator decision is verified; approval creates exactly one active; rejection creates none.
+
+**Independent Test**: Valid driver report is pending with zero actives; valid approval creates one; valid rejection creates none; forged, altered, replayed, expired, unauthorized, wrong-report/version/content decisions leave state unchanged; first valid decision wins.
+
+### Tests for User Story 3
+
+- [ ] T056 [P] [US3] Write `src/test/java/com/ecotwins/emergency/confirmation/DriverConfirmationServiceTest.java`; valid driver report enters `PENDING_CONFIRMATION`, zero actives, and approval produces one active.
+- [ ] T057 [P] [US3] Write `src/test/java/com/ecotwins/emergency/confirmation/DecisionRejectionTest.java`; invalid signature/content, missing timestamp/one-time number, expired validity, replay, non-Administrator, and wrong binding each reject with unchanged state.
+- [ ] T058 [P] [US3] Write `src/test/java/com/ecotwins/emergency/confirmation/DecisionBindingTest.java`; decisions bound to wrong report ID, version, or content hash have no effect; valid rejection creates no active.
+- [ ] T059 [P] [US3] Write `src/test/java/com/ecotwins/emergency/confirmation/DriverNoActiveBeforeConfirmationTest.java`; pending driver reports never appear in active store, and two conflicting valid decisions leave only the first result.
+
+### Implementation for User Story 3
+
+- [ ] T060 [US3] Create `src/main/java/com/ecotwins/emergency/confirmation/DriverConfirmationService.java`; `markPending` requires `DRIVER` and audits `REPORT_PENDING`; `decide` loads by report ID, rejects non-pending/expired, calls `EmergencyTrustGateway.verifyConfirmation` with exact report ID/version/content hash, rejects non-`APPROVE`/`REJECT` decision types, then calls activation accept/reject with the decision ID.
+- [ ] T061 [US3] Extend `src/main/java/com/ecotwins/emergency/acceptance/EmergencyActivationService.java` with `reject` and first-decision enforcement; rejection must save `REJECTED` with decision ID/reason and audit `REPORT_REJECTED_BY_ADMIN` or `DECISION_REJECTED`, never create active.
+- [ ] T062 [US3] Update `src/main/java/com/ecotwins/emergency/EmergencyFacade.java` so `submit` routes verified driver reports to `DriverConfirmationService.markPending`, and add `decideDriverReport(String reportId, AdministratorDecision decision, LocalDateTime simulatedNow, Instant now)`.
+- [ ] T063 [US3] Add `src/test/java/com/ecotwins/emergency/confirmation/DriverFacadeTest.java` proving no active exists before approval, approval is exactly once, rejection leaves zero actives, and a later conflicting decision does not change the first outcome.
+
+**Checkpoint**: Driver path is fully gated by verified Administrator decisions.
+
+---
+
+## Phase 6: User Story 4 - Create Active Emergencies Safely and Exactly Once (Priority: P1)
+
+**Goal**: Hardening and boundary proof for one-to-one accepted-report/active-emergency relationships and no emergency creation from non-report sources.
+
+**Independent Test**: Induced active-store failure leaves report not accepted and no partial active; duplicate/replayed submissions create no second active; forecast/traffic/sensor/proposal/command inputs create no report or active; multiple accepted reports may coexist.
+
+### Tests for User Story 4
+
+- [ ] T064 [P] [US4] Write `src/test/java/com/ecotwins/emergency/acceptance/ActivationAtomicityTest.java`; use a failing `ActiveEmergencyStore` to prove rollback, no accepted report, audited failure, and no partial active.
+- [ ] T065 [P] [US4] Write `src/test/java/com/ecotwins/emergency/acceptance/DuplicateReportTest.java`; duplicate same-ID/version and fresh-nonce submissions create one active; conflicting same-ID/version content rejects without changing state.
+- [ ] T066 [P] [US4] Write `src/test/java/com/ecotwins/emergency/boundary/NoEmergencyFromTrafficTest.java`; call only public emergency APIs with predicted-event/forecast/sensor/congestion/proposal/command-shaped objects where possible, and assert no report/active is created; document compile-time separation where no input path exists.
+- [ ] T067 [P] [US4] Write `src/test/java/com/ecotwins/emergency/active/ActiveEmergencyInvariantTest.java`; assert every accepted report has exactly one active, no active references a non-accepted report, and multiple accepted reports coexist.
+
+### Implementation for User Story 4
+
+- [ ] T068 [US4] Create `src/main/java/com/ecotwins/emergency/acceptance/ReportIdempotencyGuard.java`; `Optional<ReportRecord> existingOutcome(String reportId, int version, String contentHash)` returns accepted/rejected/expired outcomes, throws `ReportRejectedException(DUPLICATE_CONFLICT)` on same ID/version with different hash, and returns empty for new pending.
+- [ ] T069 [US4] Harden `src/main/java/com/ecotwins/emergency/acceptance/EmergencyActivationService.java` using `ReportIdempotencyGuard`, double-check state under lock, delete partial active on any failure, and never overwrite terminal records; audit `ACTIVATION_FAILED` with no sensitive content.
+- [ ] T070 [US4] Harden `src/main/java/com/ecotwins/emergency/model/InMemoryReportStore.java` and `src/main/java/com/ecotwins/emergency/active/InMemoryActiveEmergencyStore.java` conflict behavior; add `src/test/java/com/ecotwins/emergency/active/StoreConcurrencyTest.java` using two threads so exactly one active remains.
+- [ ] T071 [US4] Add `src/test/java/com/ecotwins/emergency/acceptance/InvalidActivationTest.java` proving activation attempts for pending/rejected/expired/unverified records fail with `INVALID_STATE` and create no active.
+
+**Checkpoint**: Active emergency creation is atomic, idempotent, and source-limited.
+
+---
+
+## Phase 7: User Story 5 - Manage Report Lifecycle and Confirmation Timeout (Priority: P2)
+
+**Goal**: Enforce legal states, terminal states, driver confirmation expiry, and late-decision rejection.
+
+**Independent Test**: Institutional goes directly accepted; driver goes pending; pending expires at the window; late decisions are rejected with `EXPIRED` preserved; terminal states never change.
+
+### Tests for User Story 5
+
+- [ ] T072 [P] [US5] Write `src/test/java/com/ecotwins/emergency/lifecycle/ReportLifecycleTest.java`; institutional direct accept, driver pending, accepted/rejected terminal, and invalid transition rejection.
+- [ ] T073 [P] [US5] Write `src/test/java/com/ecotwins/emergency/lifecycle/ReportExpiryTest.java`; expiry exactly at window, just before window, just after, and repeated expiry is idempotent with zero actives.
+- [ ] T074 [P] [US5] Write `src/test/java/com/ecotwins/emergency/lifecycle/LateDecisionTest.java`; approval/rejection after expiry is rejected, state remains `EXPIRED`, no active is created.
+- [ ] T075 [P] [US5] Write `src/test/java/com/ecotwins/emergency/lifecycle/InvalidTransitionTest.java`; accepted/rejected/expired cannot transition again; pending cannot jump to expired via decision path.
+
+### Implementation for User Story 5
+
+- [ ] T076 [US5] Create `src/main/java/com/ecotwins/emergency/lifecycle/ReportLifecycleGuard.java`; `requirePending(ReportRecord)`, `requireNotExpired(ReportRecord, LocalDateTime)`, and `requireTerminalPreserved(ReportRecord, ReportState)` throwing `ReportRejectedException(INVALID_STATE|REPORT_EXPIRED)`.
+- [ ] T077 [US5] Create `src/main/java/com/ecotwins/emergency/lifecycle/DriverReportExpiryService.java`; iterate pending driver reports, expire those at/past `receivedSimulatedAt + DRIVER_CONFIRMATION_WINDOW`, audit `REPORT_EXPIRED`, and return an immutable list.
+- [ ] T078 [US5] Update `src/main/java/com/ecotwins/emergency/acceptance/EmergencyActivationService.java` and `src/main/java/com/ecotwins/emergency/EmergencyFacade.java` so expiry uses the lifecycle guard, preserves terminal states, and late decisions cannot mutate expired reports.
+- [ ] T079 [US5] Add `src/test/java/com/ecotwins/emergency/lifecycle/ExpiryFacadeTest.java` proving `expirePending` is deterministic, idempotent, and no expired report can later be accepted.
+
+**Checkpoint**: Lifecycle and timeout behavior is deterministic and terminal-state safe.
+
+---
+
+## Phase 8: User Story 6 - Protect Sensitive Emergency Information and Keep an Audit Trail (Priority: P2)
+
+**Goal**: Audit every stage, redact sensitive data, restrict plaintext access, and prove protected transmission.
+
+**Independent Test**: Accepted, rejected, expired, and failed flows each produce traceable audit records; no audit/log/transmission contains plaintext description, protected payload, or keys; unauthorized actors cannot view descriptions.
+
+### Tests for User Story 6
+
+- [ ] T080 [P] [US6] Write `src/test/java/com/ecotwins/emergency/audit/EmergencyAuditServiceTest.java`; assert intake verified/rejected, accepted, rejected, expired, active-created, decision, and activation-failed events carry report/sender/category/actor/time/outcome/reason.
+- [ ] T081 [P] [US6] Write `src/test/java/com/ecotwins/emergency/audit/AuditRedactionTest.java`; assert audit records and captured logs contain no description text, protected bytes, keys, or decision signatures.
+- [ ] T082 [P] [US6] Write `src/test/java/com/ecotwins/emergency/audit/ConfidentialityTest.java`; inspect protected envelopes from the Phase 02 adapter and assert plaintext description is absent; assert decryption is required.
+- [ ] T083 [P] [US6] Write `src/test/java/com/ecotwins/emergency/audit/ReportAccessPolicyTest.java`; system/Administrator can view descriptions, sender can view only own report, unrelated sender can view none.
+
+### Implementation for User Story 6
+
+- [ ] T084 [US6] Create `src/main/java/com/ecotwins/emergency/audit/EmergencyAuditService.java`; methods for `reportVerified`, `reportRejected`, `reportPending`, `reportAccepted`, `reportRejectedByAdmin`, `reportExpired`, `activeEmergencyCreated`, `decisionAccepted`, `decisionRejected`, `activationFailed`; all build `EmergencyAuditEvent` without descriptions.
+- [ ] T085 [US6] Create `src/main/java/com/ecotwins/emergency/integration/Phase02EmergencyAuditAdapter.java` implementing `EmergencyAuditPort`; map events to Phase 02 `AuditLogger`/`AuditRecord` and never log payload/description/signature bytes.
+- [ ] T086 [US6] Create `src/main/java/com/ecotwins/emergency/audit/ReportAccessPolicy.java`; `ReportAccessRole { SYSTEM, ADMINISTRATOR, REPORT_SENDER }` and `boolean canViewDescription(ReportAccessRole role, String actorId, ReportRecord record)`.
+- [ ] T087 [US6] Wire `EmergencyAuditService` into `src/main/java/com/ecotwins/emergency/intake/ReportIntakeService.java` so verified/rejected intake is audited once with reason and without plaintext.
+- [ ] T088 [US6] Wire `EmergencyAuditService` into `src/main/java/com/ecotwins/emergency/acceptance/EmergencyActivationService.java`, `src/main/java/com/ecotwins/emergency/acceptance/InstitutionalAcceptanceService.java`, and `src/main/java/com/ecotwins/emergency/confirmation/DriverConfirmationService.java` so acceptance, rejection, decisions, and activation failures are audited.
+- [ ] T089 [US6] Wire `EmergencyAuditService` into `src/main/java/com/ecotwins/emergency/lifecycle/DriverReportExpiryService.java` so each expiry is audited with prior state and zero-active outcome.
+- [ ] T090 [US6] Update `src/main/java/com/ecotwins/emergency/EmergencyFacade.java` to expose injectable `EmergencyAuditPort`/`ReportAccessPolicy` and add `String authorizedDescription(ReportAccessRole role, String actorId, String reportId)` that throws or returns null when denied without leaking content.
+- [ ] T091 [US6] Add `src/test/java/com/ecotwins/emergency/audit/AuditFlowTest.java` covering accepted, rejected, expired, and failed-activation flows with no sensitive content.
+
+**Checkpoint**: Audit is complete and privacy-safe across all flows.
+
+---
+
+## Phase 9: Polish & Cross-Cutting Concerns
+
+- [ ] T092 [P] Create `docs/emergency-reporting.md` documenting verified intake, institutional auto-acceptance, driver confirmation, lifecycle, audit privacy, and out-of-scope boundaries (no prioritization/routing/resolution/UI).
+- [ ] T093 [P] Add `src/test/java/com/ecotwins/emergency/config/EmergencyDefaultsTest.java` proving confirmation window, future tolerance, and description length constants are respected by services.
+- [ ] T094 Write `src/test/java/com/ecotwins/emergency/EmergencyEndToEndTest.java` covering institutional accept, driver pending→approve, driver pending→reject, driver pending→expire, tampered intake, duplicate submission, and activation failure; assert counts, IDs, states, and audit.
+- [ ] T095 Add `src/test/java/com/ecotwins/emergency/EmergencyPerformanceTest.java` for 100 institutional and 100 driver submissions showing no unbounded growth and each operation completes within 2 seconds locally; keep assertions deterministic and not wall-clock-fragile.
+- [ ] T096 Add `src/test/java/com/ecotwins/emergency/ReproducibilityTest.java` using fixed clocks, deterministic hashes/IDs, insertion-ordered stores, and no randomness in domain services; run the full suite twice and compare outcomes.
+- [ ] T097 Add `src/test/java/com/ecotwins/emergency/EdgeCaseTest.java` covering suspended/revoked sender between verification and acceptance (fail closed), unknown/decommissioned segments, future timestamps, key rotation/revocation during decision (adapter rejection), duplicate fresh-nonce submissions, and audit-store unavailability after a successful decision (decision remains valid, audit failure is explicit).
+- [ ] T098 Run `mvn -q test` from repository root; fix all failures without weakening assertions.
+- [ ] T099 Run `mvn -q -DskipTests package` and verify the build compiles with no Phase 02 API leakage outside `integration` adapters.
+- [ ] T100 Review every FR-001..FR-048 and SC-001..SC-015 against implemented tests; add missing tests or tasks, and confirm no Phase 07/08 scope was introduced.
+- [ ] T101 Validate task format: every task has a checkbox, sequential `T###` ID, exact path, `[P]` only for truly independent tasks, `[USn]` only in story phases, and no `TBD` or placeholders.
+
+---
+
+## Dependencies & Execution Order
+
+### Phase Dependencies
+
+- **Setup (T001-T006)** blocks all later phases.
+- **Foundational (T007-T038)** blocks all user stories; no story work starts before the model, stores, ports, validator, and fixtures compile.
+- **US1 (T039-T046)** blocks US2 and US3; no unverified report may enter acceptance.
+- **US2 (T047-T055)** blocks US3 and US4; activation and institutional path are required for driver approval.
+- **US3 (T056-T063)** blocks US5 and US6; decisions and pending lifecycle are required for expiry/audit.
+- **US4 (T064-T071)** hardens US2/US3; run after both functional paths pass.
+- **US5 (T072-T079)** depends on US3; can run in parallel with US4 after US3.
+- **US6 (T080-T091)** depends on US1-US5 for complete audit coverage; can start adapter work after US1 but finish last.
+- **Polish (T092-T101)** after all desired stories.
+
+### MVP
+
+- **MVP = T001-T071** (Setup + Foundational + US1 + US2 + US3 + US4). This delivers verified intake, institutional auto-acceptance, signed driver confirmation, and atomic one-to-one active creation.
+- US5 and US6 are required for the full Phase 06 security/lifecycle scope and must eventually complete.
+
+### Parallel Opportunities
+
+- Setup `[P]` tasks T003-T005 can run together; T006 depends on T005.
+- Foundational model tasks T007-T029 are largely parallel, but T030 depends on T018/T019/T020 and T015; tests T031-T038 can be written in parallel once their targets exist.
+- US1 tests T039-T042 can be written in parallel; T043-T045 are sequential.
+- US2 tests T047-T050 can be written in parallel; T051-T053 are sequential, then T054-T055.
+- US3 tests T056-T059 can be written in parallel; T060-T062 are sequential, then T063.
+- US4 tests T064-T067 can be written in parallel; T068-T071 are sequential.
+- US5 tests T072-T075 can be written in parallel; T076-T078 are sequential, then T079.
+- US6 tests T080-T083 can be written in parallel; T084-T086 are mostly parallel, then T087-T091 sequential.
+
+### Implementation Strategy
+
+1. Complete Setup and Foundational checkpoints; run `mvn -q test`.
+2. Deliver US1, then US2, then US3 as the MVP security path.
+3. Deliver US4 hardening and boundary tests before considering the MVP complete.
+4. Add US5 lifecycle/expiry, then US6 audit/privacy.
+5. Finish Polish, traceability, and full-suite verification.
