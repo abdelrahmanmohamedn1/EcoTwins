@@ -1,0 +1,352 @@
+---
+description: "Task list for Digital Twin & Emission Monitoring"
+---
+
+# Tasks: Digital Twin & Emission Monitoring
+
+**Feature**: `specs/003-digital-twin-emissions/spec.md`
+
+**Input**: Design documents from `specs/003-digital-twin-emissions/`
+
+**Prerequisites**: `spec.md` is available. `plan.md`, `data-model.md`, `contracts/`, and `research.md` are **not present**. These tasks embed explicit implementation assumptions so a lower-cost model can execute them without guessing. If `/speckit.plan` is later run and contradicts these assumptions, regenerate this file.
+
+**Tests**: Included because Constitution Principle X requires automated tests for state transitions, metric correctness, security boundaries, and command authorization behavior.
+
+**Hard prerequisites from earlier phases**:
+- **Phase 01** (`specs/` has no Phase 01 implementation yet) provides road geometry, segment identities, and speed limits. This task set includes a deterministic in-memory corridor fixture (T010). Replace that fixture with the Phase 01 adapter when Phase 01 is implemented; do not change Digital Twin semantics.
+- **Phase 02** (`specs/001-crypto-sender-management/tasks.md`) provides `com.ecotwins.security`. The trust boundary is modeled by the `TrafficReading.verified` flag and the `VerifiedReadingSource` port. Do not implement cryptography here.
+- **Phase 03** (`specs/002-demo-feed-traffic-simulation/tasks.md`) provides `com.ecotwins.simulation.model.SensorReading`. The adapter task T036 will not compile until Phase 03 exists. Do not stub or weaken verification; the core twin depends only on `TrafficReading`.
+
+## Implementation Assumptions (until `plan.md` exists)
+
+- **Language/runtime**: Java 17, Maven, extending the existing single-module project.
+- **Dependencies**: JUnit 5.10.x, Jackson Databind 2.17.x, `jackson-datatype-jsr310` 2.17.x, Maven Surefire 3.2.x. No web framework; the monitoring HTTP server uses the JDK built-in `com.sun.net.httpserver.HttpServer`.
+- **Base package**: `com.ecotwins.twin`.
+- **Main sources**: `src/main/java/com/ecotwins/twin/...`
+- **Test sources**: `src/test/java/com/ecotwins/twin/...`
+- **Simulated time**: `java.time.LocalDateTime`, wall-clock independent. Durations use `java.time.Duration`. Emission mass is `double` grams.
+- **Vehicle classes**: twin-owned enum `VehicleClass` with `CAR`, `MOTORCYCLE`, `BUS`, `TRUCK`. Phase 03 enums map by name.
+- **Reading contract**: the twin depends only on its own `TrafficReading` record, not directly on Phase 03. The Phase 03 adapter sets `verified = true` only after Phase 02 verification succeeds.
+- **Trust rule**: `TwinIngestionService` accepts a reading only when `verified == true` and `simulated == true`. It never performs cryptography itself.
+- **Ordering rule**: apply a reading only when its `simulatedTimestamp` is strictly after the stored `lastUpdatedSimulatedTime` for that segment. Equal timestamps are duplicates and are ignored.
+- **Stale rule**: a segment is stale when `currentSimulatedTime - lastUpdatedSimulatedTime > staleAfter`. Default `staleAfter = Duration.ofMinutes(3)`.
+- **Idle rule**: a vehicle class is idling on a segment when `vehicleCount > 0` and `averageSpeedKph <= idleSpeedThresholdKph`. Idle seconds for that class = `classCount * windowDurationSeconds`, where `windowDurationSeconds = Duration.between(windowStart, windowEnd).toSeconds()`.
+- **Idle threshold default**: `idleSpeedThresholdKph = 5.0`; boundary value exactly at the threshold counts as idling.
+- **Emission formula**: `co2Grams = idleSeconds * gramsPerSecondForClass`. Default assumed rates: `CAR = 0.60`, `MOTORCYCLE = 0.30`, `BUS = 2.50`, `TRUCK = 3.00` grams per second. These are simulation assumptions, not measured values.
+- **Congestion severity order**: `FREE_FLOW < LIGHT < MODERATE < HEAVY < BLOCKED`.
+- **Congestion rule**: blocked reading -> `BLOCKED`; zero vehicles -> `FREE_FLOW` with density `0`. Otherwise compute `speedRatio = averageSpeedKph / max(speedLimitKph, 1.0)` and a speed-based level (`< 0.35` HEAVY, `< 0.60` MODERATE, `< 0.85` LIGHT, else FREE_FLOW). Compute a density-based level (`>= 80` HEAVY, `>= 40` MODERATE, `>= 20` LIGHT, else FREE_FLOW). The final level is the worse of the two.
+- **Corridor summary**: total vehicles = sum of segment vehicle counts. Corridor average speed = vehicle-count weighted mean over segments with vehicles, else `0`. Corridor density = total vehicles / sum of segment lengths in km, else `0`.
+- **History retention default**: `Duration.ofHours(24)` of simulated time, configurable.
+- **Metric types**: `VEHICLE_COUNT`, `AVERAGE_SPEED`, `DENSITY`, `CONGESTION_SEVERITY` (numeric `FREE_FLOW=0, LIGHT=1, MODERATE=2, HEAVY=3, BLOCKED=4`), `IDLE_SECONDS`, `CO2_GRAMS`.
+- **Monitoring server default**: port `8089`, endpoints `GET /api/twin/monitoring` (JSON) and `GET /` (static page). The page polls `/api/twin/monitoring` every `1000 ms`.
+- **Scope**: Build the Digital Twin state, congestion, emissions, metrics, and monitoring view only. Do not implement forecasting, Predicted Events, Proposals, Signal Commands, Emergency Reports, Active Emergencies, Rescue Routes, or the Phase 08 integrated dashboard.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: Can run in parallel (different files, no dependency on an incomplete task)
+- **[Story]**: `[US1]` … `[US5]` for user-story phases only
+- Every task includes an exact file path
+
+## Path Conventions
+
+- Single Maven project: `src/main/java/...`, `src/test/java/...`, `pom.xml`
+- Static monitoring page: `Front-end/monitoring/digital-twin-monitor.html`
+- Documentation: `docs/`
+
+---
+
+## Phase 1: Setup (Shared Infrastructure)
+
+**Purpose**: Extend the existing Maven project and create shared configuration/error types.
+
+- [ ] T001 Confirm or create `pom.xml` at repository root with Java 17, JUnit 5.10.x, Jackson Databind 2.17.x, `jackson-datatype-jsr310` 2.17.x, Surefire 3.2.x, and UTF-8; if the file exists from Phases 01–03, only add missing dependencies and do not remove existing dependencies.
+- [ ] T002 Create the package tree under `src/main/java/com/ecotwins/twin/{config,error,model,integration,state,congestion,emission,metrics,view}` and the matching tree under `src/test/java/com/ecotwins/twin/`.
+- [ ] T003 [P] Create `TwinException` and `TwinConfigurationException` in `src/main/java/com/ecotwins/twin/error/TwinException.java` and `src/main/java/com/ecotwins/twin/error/TwinConfigurationException.java`; both extend `RuntimeException` and include `String` and `String, Throwable` constructors.
+- [ ] T004 [P] Create `TwinDefaults` in `src/main/java/com/ecotwins/twin/config/TwinDefaults.java` with constants: `double IDLE_SPEED_THRESHOLD_KPH = 5.0`, `Duration STALE_AFTER = Duration.ofMinutes(3)`, `Duration HISTORY_RETENTION = Duration.ofHours(24)`, `Duration MONITORING_POLL_INTERVAL = Duration.ofSeconds(1)`, `int MONITORING_PORT = 8089`, `double DENSITY_LIGHT = 20.0`, `double DENSITY_MODERATE = 40.0`, `double DENSITY_HEAVY = 80.0`, `double SPEED_RATIO_HEAVY = 0.35`, `double SPEED_RATIO_MODERATE = 0.60`, `double SPEED_RATIO_LIGHT = 0.85`, and default emission rates `double CO2_CAR_GPS = 0.60`, `double CO2_MOTORCYCLE_GPS = 0.30`, `double CO2_BUS_GPS = 2.50`, `double CO2_TRUCK_GPS = 3.00`.
+
+---
+
+## Phase 2: Foundational (Blocking Prerequisites)
+
+**Purpose**: Shared domain records, reference ports, trust boundary, and configuration records required by every user story.
+
+**⚠️ CRITICAL**: No user-story work can begin until this phase is complete.
+
+- [ ] T005 [P] Create `VehicleClass` enum in `src/main/java/com/ecotwins/twin/model/VehicleClass.java` with `CAR`, `MOTORCYCLE`, `BUS`, `TRUCK` (FR-020).
+- [ ] T006 [P] Create `CongestionLevel` enum in `src/main/java/com/ecotwins/twin/model/CongestionLevel.java` with `FREE_FLOW`, `LIGHT`, `MODERATE`, `HEAVY`, `BLOCKED`; add `int severity()` returning `0..4` in that order and `boolean isWorseThan(CongestionLevel other)` using severity (FR-009).
+- [ ] T007 [P] Create `MetricType` enum in `src/main/java/com/ecotwins/twin/model/MetricType.java` with `VEHICLE_COUNT`, `AVERAGE_SPEED`, `DENSITY`, `CONGESTION_SEVERITY`, `IDLE_SECONDS`, `CO2_GRAMS`; add `String unit()` returning `"vehicles"`, `"kph"`, `"vehicles/km"`, `"level"`, `"s"`, `"g"` respectively (FR-024, FR-029).
+- [ ] T008 [P] Create `RoadSegmentReference` record in `src/main/java/com/ecotwins/twin/integration/RoadSegmentReference.java` with non-blank `segmentId`, positive `double lengthMeters`, and positive `double speedLimitKph`; validate in the compact constructor (FR-008).
+- [ ] T009 [P] Create `RoadNetworkPort` interface in `src/main/java/com/ecotwins/twin/integration/RoadNetworkPort.java` with `List<RoadSegmentReference> segments()`, `Optional<RoadSegmentReference> findSegment(String segmentId)`, and `double totalLengthKm()` (FR-008, FR-012).
+- [ ] T010 Create `DefaultCorridorReference` in `src/main/java/com/ecotwins/twin/integration/DefaultCorridorReference.java` implementing `RoadNetworkPort`; fixture segments and speed limits must match Phase 03: `GATE_NORTH` (400 m, 40 kph), `CAMPUS_ROAD` (600 m, 50), `MID_CORRIDOR` (700 m, 60), `HOSPITAL_ROAD` (500 m, 50), `HOSPITAL_ENTRY` (300 m, 30); expose `static RoadNetworkPort create()` (depends on T008–T009; FR-008).
+- [ ] T011 Create `TrafficReading` record in `src/main/java/com/ecotwins/twin/model/TrafficReading.java` with `readingId`, `sensorId`, `segmentId`, `LocalDateTime simulatedTimestamp`, `LocalDateTime windowStart`, `LocalDateTime windowEnd`, `int vehicleCount`, `double averageSpeedKph`, `double densityVehiclesPerKm`, `Map<VehicleClass,Integer> classCounts`, `int speedingCount`, `boolean blocked`, `boolean simulated`, `boolean verified`, and `String senderId`; validate non-blank IDs, non-null timestamps with `windowStart.isBefore(windowEnd)`, non-negative counts/speeds/density, class counts summing to `vehicleCount`, and non-null class map; expose `Duration windowDuration()` (depends on T005; FR-001–FR-002, FR-018–FR-022).
+- [ ] T012 Create `SegmentTwinState` record in `src/main/java/com/ecotwins/twin/model/SegmentTwinState.java` with non-blank `segmentId`, `int vehicleCount`, `double averageSpeedKph`, `double densityVehiclesPerKm`, `boolean blocked`, `CongestionLevel congestion`, `String sourceReadingId`, and `LocalDateTime lastUpdatedSimulatedTime`; validate non-negative values and non-null congestion/reading/time; expose `boolean isStale(LocalDateTime now, Duration staleAfter)` (depends on T006; FR-003, FR-007).
+- [ ] T013 Create `CorridorTrafficSummary` record in `src/main/java/com/ecotwins/twin/model/CorridorTrafficSummary.java` with `int segmentCount`, `int totalVehicles`, `double averageSpeedKph`, `double averageDensity`, `Map<CongestionLevel,Integer> congestionCounts`, and `int blockedSegments`; validate non-negative values and a map containing every `CongestionLevel` key (depends on T006; FR-012).
+- [ ] T014 Create `TrafficSnapshot` record in `src/main/java/com/ecotwins/twin/model/TrafficSnapshot.java` with `LocalDateTime simulatedTime`, `Map<String,SegmentTwinState> segments`, and `CorridorTrafficSummary summary`; validate non-null components and that each map key equals its state's `segmentId` (depends on T012–T013; FR-011–FR-012).
+- [ ] T015 Create `EmissionRateProfile` record in `src/main/java/com/ecotwins/twin/model/EmissionRateProfile.java` wrapping `Map<VehicleClass,Double>`; validate a non-null map containing every `VehicleClass` key with a positive finite rate; expose `double rateFor(VehicleClass)` (depends on T005; FR-017, FR-019, FR-023).
+- [ ] T016 Create `IdleObservation` record in `src/main/java/com/ecotwins/twin/model/IdleObservation.java` with non-blank `segmentId`, `VehicleClass vehicleClass`, `Duration idleDuration`, and `LocalDateTime windowEnd`; validate non-negative duration and non-null components (depends on T005; FR-015–FR-016).
+- [ ] T017 Create `IdleEmissionEstimate` record in `src/main/java/com/ecotwins/twin/model/IdleEmissionEstimate.java` with `String segmentId` (null allowed only for corridor totals), `VehicleClass vehicleClass` (null allowed only for totals), `Duration idleDuration`, `double co2Grams`, and `LocalDateTime simulatedTime`; validate non-negative duration/mass and `boolean estimated == true`; include `boolean estimated` fixed to `true` (depends on T005; FR-017, FR-021–FR-022).
+- [ ] T018 Create `SegmentEmission` record in `src/main/java/com/ecotwins/twin/model/SegmentEmission.java` with non-blank `segmentId`, `Map<VehicleClass,IdleEmissionEstimate> byClass`, `Duration totalIdleDuration`, and `double totalCo2Grams`; validate totals equal the sum of entries within `1e-9` (depends on T017; FR-018).
+- [ ] T019 Create `EmissionSnapshot` record in `src/main/java/com/ecotwins/twin/model/EmissionSnapshot.java` with `LocalDateTime simulatedTime`, `Map<String,SegmentEmission> bySegment`, `Map<VehicleClass,IdleEmissionEstimate> byClass`, `Duration totalIdleDuration`, and `double totalCo2Grams`; validate totals equal the sum of segments within `1e-9` (depends on T018; FR-018, FR-024).
+- [ ] T020 Create `MetricSample` record in `src/main/java/com/ecotwins/twin/model/MetricSample.java` with `LocalDateTime simulatedTime`, `String segmentId` (null means corridor), `MetricType metricType`, `double value`, and `String unit`; validate non-null time/type/unit and finite value (depends on T007; FR-024, FR-029).
+- [ ] T021 Create `MetricSeries` record in `src/main/java/com/ecotwins/twin/model/MetricSeries.java` with `String segmentId` (null means corridor), `MetricType metricType`, `LocalDateTime from`, `LocalDateTime to`, `List<MetricSample> samples`, and `String emptyReason` (non-blank when `samples` is empty, null otherwise); validate sample ordering and window; expose `boolean isEmpty()` (depends on T020; FR-025–FR-026).
+- [ ] T022 Create `TwinSnapshot` record in `src/main/java/com/ecotwins/twin/model/TwinSnapshot.java` with `LocalDateTime simulatedTime`, `TrafficSnapshot traffic`, and `EmissionSnapshot emissions`; validate non-null components and equal simulated times (depends on T014, T019; FR-024).
+- [ ] T023 Create `SegmentIndicator` record in `src/main/java/com/ecotwins/twin/model/SegmentIndicator.java` with non-blank `segmentId`, `CongestionLevel congestion`, `boolean blocked`, `Duration idleDuration`, `double co2Grams`, and `boolean stale`; validate non-negative values (depends on T006; FR-031, FR-036).
+- [ ] T024 Create `MonitoringView` record in `src/main/java/com/ecotwins/twin/model/MonitoringView.java` with `TwinSnapshot snapshot`, `List<SegmentIndicator> indicators`, `MetricSeries congestionHistory`, `MetricSeries emissionHistory`, and `LocalDateTime lastUpdatedSimulatedTime`; validate non-null components and indicator/segment consistency (depends on T021–T023; FR-031–FR-036).
+- [ ] T025 Create `ReadingApplicationResult` enum in `src/main/java/com/ecotwins/twin/model/ReadingApplicationResult.java` with `APPLIED`, `REJECTED_UNVERIFIED`, `REJECTED_NOT_SIMULATED`, `REJECTED_UNKNOWN_SEGMENT`, `REJECTED_DUPLICATE_OR_STALE`, and `REJECTED_INVALID`; add `boolean applied()` returning true only for `APPLIED` (FR-002, FR-004).
+- [ ] T026 [P] Create `VerifiedReadingSource` interface in `src/main/java/com/ecotwins/twin/integration/VerifiedReadingSource.java` with `List<TrafficReading> drainVerifiedReadings()` and `LocalDateTime currentSimulatedTime()`; document that implementations MUST return only readings that passed Phase 02 verification (FR-001).
+- [ ] T027 Create `InMemoryVerifiedReadingSource` in `src/main/java/com/ecotwins/twin/integration/InMemoryVerifiedReadingSource.java` implementing `VerifiedReadingSource`; accept readings via `void offer(TrafficReading)`, `void advanceTimeTo(LocalDateTime)`, and drain in insertion order (depends on T011, T026; FR-001).
+- [ ] T028 [P] Write `TrafficReadingTest` in `src/test/java/com/ecotwins/twin/model/TrafficReadingTest.java` covering valid construction, class-count sum mismatch, negative counts/speeds, invalid window order, blank IDs, and `windowDuration` (FR-018–FR-022).
+- [ ] T029 [P] Write `SegmentTwinStateTest` in `src/test/java/com/ecotwins/twin/model/SegmentTwinStateTest.java` covering stale boundary (`> staleAfter` only), validation, and `CongestionLevel` severity ordering (FR-006–FR-009).
+- [ ] T030 [P] Write `EmissionModelTest` in `src/test/java/com/ecotwins/twin/model/EmissionModelTest.java` covering profile validation, missing class rate rejection, totals consistency, and estimate flag (FR-015–FR-023).
+
+**Checkpoint**: Foundation ready — domain records, reference port, trust boundary, and config compile and pass unit tests.
+
+---
+
+## Phase 3: User Story 1 - Update the Digital Twin from Authenticated Sensor Readings (Priority: P1) 🎯 MVP
+
+**Goal**: Consume verified Sensor Readings, maintain per-segment twin state, and reject unverified, duplicate, stale, or out-of-order input.
+
+**Independent Test**: Apply verified readings for known segments and confirm state matches the latest reading. Submit an unverified reading, a duplicate, and an older reading and confirm none changes state.
+
+### Tests for User Story 1
+
+- [ ] T031 [P] [US1] Write `DigitalTwinStateTest` in `src/test/java/com/ecotwins/twin/state/DigitalTwinStateTest.java` covering: first reading creates state; newer reading replaces state; equal-timestamp duplicate is ignored; older reading is ignored; unknown segment rejected; source reading ID and last-updated time are stored (FR-003–FR-005).
+- [ ] T032 [P] [US1] Write `TwinIngestionServiceTest` in `src/test/java/com/ecotwins/twin/state/TwinIngestionServiceTest.java` covering: verified + simulated accepted; unverified rejected; non-simulated rejected; invalid reading rejected; rejection reasons match `ReadingApplicationResult`; rejected readings do not mutate state (FR-001–FR-004).
+- [ ] T033 [P] [US1] Write `SensorReadingAdapterTest` in `src/test/java/com/ecotwins/twin/integration/SensorReadingAdapterTest.java` covering: Phase 03 `SensorReading` maps every field; vehicle classes map by name; `verified` is propagated, never assumed; no plaintext logging (FR-001–FR-002). This test requires Phase 03 classes.
+
+### Implementation for User Story 1
+
+- [ ] T034 [US1] Implement `DigitalTwinState` in `src/main/java/com/ecotwins/twin/state/DigitalTwinState.java` with a `LinkedHashMap<String,SegmentTwinState>` keyed by segment; expose `ReadingApplicationResult apply(TrafficReading reading)`, `Optional<SegmentTwinState> stateFor(String segmentId)`, `Map<String,SegmentTwinState> states()`, `LocalDateTime currentSimulatedTime()`, and `void reset()`; enforce strictly-increasing simulated time per segment and set `congestion = FREE_FLOW` as a placeholder until US2 wires `CongestionClassifier` (depends on T010–T012, T025; FR-003–FR-005, FR-007).
+- [ ] T035 [US1] Implement `TwinIngestionService` in `src/main/java/com/ecotwins/twin/state/TwinIngestionService.java` with `ReadingApplicationResult ingest(TrafficReading reading)` and `int drain(VerifiedReadingSource source)`; reject when `!reading.verified()`, `!reading.simulated()`, unknown segment, or invalid ordering, and delegate accepted readings to `DigitalTwinState` (depends on T026, T034; FR-001–FR-004).
+- [ ] T036 [US1] Implement `SensorReadingAdapter` in `src/main/java/com/ecotwins/twin/integration/SensorReadingAdapter.java` mapping `com.ecotwins.simulation.model.SensorReading` to `TrafficReading`; copy all fields, map `VehicleClass` by enum name, set `verified` from the Phase 02/03 verification result passed by the caller, and never set `verified = true` itself (depends on T011 and Phase 03; FR-001–FR-002).
+- [ ] T037 [US1] Create `TwinFacade` in `src/main/java/com/ecotwins/twin/TwinFacade.java` with constructor accepting `RoadNetworkPort`, `EmissionRateProfile`, and `VerifiedReadingSource`; expose `ReadingApplicationResult ingest(TrafficReading)`, `int poll()`, `Optional<SegmentTwinState> segmentState(String)`, `void reset()`, and `LocalDateTime currentSimulatedTime()`; wire `TwinIngestionService` and `DigitalTwinState` (depends on T034–T035; FR-001–FR-007).
+
+**Checkpoint (MVP)**: US1 works independently — verified readings update the twin, and untrusted or out-of-order readings are rejected.
+
+---
+
+## Phase 4: User Story 2 - Monitor Traffic and Congestion Across the Corridor (Priority: P1)
+
+**Goal**: Classify congestion per segment from speed and density, identify blocked/stale segments, and produce corridor summaries.
+
+**Independent Test**: Apply free-flow, busy, and blocked readings to different segments and confirm each segment's congestion level and the corridor summary are correct.
+
+**Depends on**: US1.
+
+### Tests for User Story 2
+
+- [ ] T038 [P] [US2] Write `CongestionClassifierTest` in `src/test/java/com/ecotwins/twin/congestion/CongestionClassifierTest.java` covering: blocked always `BLOCKED`; zero vehicles `FREE_FLOW`; each speed-ratio boundary (`0.35`, `0.60`, `0.85`); each density boundary (`20`, `40`, `80`); worse-of-two selection; speed-limit zero guard (FR-008–FR-010).
+- [ ] T039 [P] [US2] Write `TrafficAggregatorTest` in `src/test/java/com/ecotwins/twin/congestion/TrafficAggregatorTest.java` covering: empty corridor; weighted average speed; corridor density from total vehicles / total length km; congestion counts contain all levels; blocked segment count (FR-011–FR-012).
+- [ ] T040 [P] [US2] Write `TrafficMonitoringIntegrationTest` in `src/test/java/com/ecotwins/twin/congestion/TrafficMonitoringIntegrationTest.java` covering: ingestion updates congestion without restart; blocked state set and cleared by later reading; stale segment is reported stale; corridor summary matches segment states (FR-010–FR-013).
+- [ ] T041 [P] [US2] Write `MonitoringIsolationTest` in `src/test/java/com/ecotwins/twin/congestion/MonitoringIsolationTest.java` asserting congestion/monitoring code never references or creates Predicted Event, Proposal, Signal Command, or Active Emergency types; use a source-scan assertion on `com.ecotwins.twin` package names (FR-014).
+
+### Implementation for User Story 2
+
+- [ ] T042 [US2] Implement `CongestionClassifier` in `src/main/java/com/ecotwins/twin/congestion/CongestionClassifier.java` with `CongestionLevel classify(SegmentTwinState state, RoadSegmentReference reference)` using the congestion rule and severity order from the assumptions; never return `BLOCKED` unless `state.blocked()` (depends on T006, T008, T012; FR-008–FR-010).
+- [ ] T043 [US2] Implement `TrafficAggregator` in `src/main/java/com/ecotwins/twin/congestion/TrafficAggregator.java` with `CorridorTrafficSummary summarize(Collection<SegmentTwinState> states, RoadNetworkPort roadNetwork)` and `TrafficSnapshot snapshot(DigitalTwinState twin, RoadNetworkPort roadNetwork, LocalDateTime now, Duration staleAfter)`; compute totals exactly as defined in the assumptions (depends on T009, T012–T014, T042; FR-011–FR-012).
+- [ ] T044 [US2] Update `DigitalTwinState` in `src/main/java/com/ecotwins/twin/state/DigitalTwinState.java` to compute and store the congestion level on every applied reading using `CongestionClassifier` and `RoadNetworkPort`; blocked readings must produce `BLOCKED` (depends on T034, T042; FR-008–FR-010).
+- [ ] T045 [US2] Update `TwinFacade` in `src/main/java/com/ecotwins/twin/TwinFacade.java` with `TrafficSnapshot trafficSnapshot()` and `Optional<SegmentTwinState> segmentState(String)`; use `TrafficAggregator` and the configured `staleAfter` (depends on T037, T043–T044; FR-011–FR-013).
+
+**Checkpoint**: US2 works with US1 — congestion and corridor summaries update from verified readings.
+
+---
+
+## Phase 5: User Story 3 - Estimate Idle Time and CO₂ Emissions by Vehicle Class (Priority: P1)
+
+**Goal**: Compute per-class idle time and CO₂ estimates, aggregate by segment and corridor, and label every result as a simulation estimate.
+
+**Independent Test**: Apply readings with known idle durations for each class and confirm idle seconds and CO₂ match the formula. Apply zero-traffic readings and confirm defined zeros.
+
+**Depends on**: US1 and US2.
+
+### Tests for User Story 3
+
+- [ ] T046 [P] [US3] Write `IdleTimeCalculatorTest` in `src/test/java/com/ecotwins/twin/emission/IdleTimeCalculatorTest.java` covering: average speed below threshold; exactly at threshold (counts as idling); above threshold (not idling); zero vehicles; per-class multiplication by window seconds (FR-015–FR-016).
+- [ ] T047 [P] [US3] Write `EmissionCalculatorTest` in `src/test/java/com/ecotwins/twin/emission/EmissionCalculatorTest.java` covering: correct grams per class; zero idle -> zero grams; aggregation by segment/class/corridor equals the sum of parts; missing rate rejected at configuration time (FR-017–FR-021, FR-023).
+- [ ] T048 [P] [US3] Write `EmissionServiceTest` in `src/test/java/com/ecotwins/twin/emission/EmissionServiceTest.java` covering: per-segment and per-class maps; corridor totals; every estimate has `estimated == true`; no measured-emissions claim in labels/units (FR-018–FR-022).
+- [ ] T049 [P] [US3] Write `EmissionBoundaryTest` in `src/test/java/com/ecotwins/twin/emission/EmissionBoundaryTest.java` covering: zero-vehicle segment; blocked segment with stationary vehicles; one class only; very large counts remain finite; invalid emission profile rejected (FR-019–FR-023).
+
+### Implementation for User Story 3
+
+- [ ] T050 [US3] Implement `DefaultEmissionRates` in `src/main/java/com/ecotwins/twin/emission/DefaultEmissionRates.java` with `static EmissionRateProfile create()` using the default grams-per-second rates from `TwinDefaults` and documenting in Javadoc that these are assumed simulation values (depends on T005, T015; FR-017, FR-019).
+- [ ] T051 [US3] Implement `IdleTimeCalculator` in `src/main/java/com/ecotwins/twin/emission/IdleTimeCalculator.java` with `List<IdleObservation> observe(TrafficReading reading, double idleSpeedThresholdKph)`; for each class with `vehicleCount > 0` and `averageSpeedKph <= idleSpeedThresholdKph`, return idle duration `classCount * windowDuration`; otherwise omit the class; never return negative durations (depends on T011, T016; FR-015–FR-016).
+- [ ] T052 [US3] Implement `EmissionCalculator` in `src/main/java/com/ecotwins/twin/emission/EmissionCalculator.java` with `IdleEmissionEstimate estimate(IdleObservation observation, EmissionRateProfile profile, LocalDateTime simulatedTime)` computing `co2Grams = idleSeconds * rateFor(class)` and always setting `estimated = true` (depends on T015, T016–T017; FR-017, FR-021–FR-022).
+- [ ] T053 [US3] Implement `EmissionService` in `src/main/java/com/ecotwins/twin/emission/EmissionService.java` with `EmissionSnapshot snapshot(Map<String,TrafficReading> latestReadings, EmissionRateProfile profile, LocalDateTime simulatedTime)`; aggregate per class, per segment, and corridor; reject null/missing rates via the profile; ensure totals equal the sum of parts within `1e-9` (depends on T015–T019, T051–T052; FR-018–FR-021).
+- [ ] T054 [US3] Update `DigitalTwinState` and `TwinFacade` in `src/main/java/com/ecotwins/twin/state/DigitalTwinState.java` and `src/main/java/com/ecotwins/twin/TwinFacade.java` to retain the latest `TrafficReading` per segment and expose `EmissionSnapshot emissionSnapshot()` through `EmissionService` (depends on T034, T037, T053; FR-017–FR-024).
+
+**Checkpoint**: US3 works with US1–US2 — idle time and CO₂ estimates are correct, aggregated, and clearly labeled.
+
+---
+
+## Phase 6: User Story 4 - Review Current and Historical Simulation Metrics (Priority: P2)
+
+**Goal**: Record metric samples per accepted reading and query reproducible current/historical series with retention limits.
+
+**Independent Test**: Run readings, record metrics, recompute from the same readings, and confirm equality. Query an empty window and confirm an explicit empty result.
+
+**Depends on**: US1–US3.
+
+### Tests for User Story 4
+
+- [ ] T055 [P] [US4] Write `MetricHistoryTest` in `src/test/java/com/ecotwins/twin/metrics/MetricHistoryTest.java` covering: append samples; time-ordered retrieval; window filtering inclusive start/exclusive end; empty window; retention eviction older than `HISTORY_RETENTION` (FR-025–FR-028).
+- [ ] T056 [P] [US4] Write `MetricsServiceTest` in `src/test/java/com/ecotwins/twin/metrics/MetricsServiceTest.java` covering: all six metric types are recorded; corridor samples use null segment ID; units are populated; current metrics match latest state; recomputation from the same readings reproduces values within `1e-9` (FR-024–FR-029).
+- [ ] T057 [P] [US4] Write `MetricsHistoryQueryTest` in `src/test/java/com/ecotwins/twin/metrics/MetricsHistoryQueryTest.java` covering: request before recording began; request longer than retention; explicit empty result reason; simulated time range and units (FR-026, FR-028–FR-029).
+
+### Implementation for User Story 4
+
+- [ ] T058 [US4] Implement `MetricHistory` in `src/main/java/com/ecotwins/twin/metrics/MetricHistory.java` storing samples in simulated-time order; expose `void record(MetricSample)`, `void evictBefore(LocalDateTime cutoff)`, and `MetricSeries series(String segmentId, MetricType type, LocalDateTime from, LocalDateTime to)`; return an empty series (not null) when no data exists (depends on T020–T021; FR-025–FR-028).
+- [ ] T059 [US4] Implement `MetricsService` in `src/main/java/com/ecotwins/twin/metrics/MetricsService.java` with `void recordSnapshot(TwinSnapshot snapshot)` and `MetricSeries query(String segmentId, MetricType type, LocalDateTime from, LocalDateTime to)`; record `VEHICLE_COUNT`, `AVERAGE_SPEED`, `DENSITY`, `CONGESTION_SEVERITY`, `IDLE_SECONDS`, and `CO2_GRAMS` per segment plus corridor totals; apply retention eviction (depends on T007, T022, T058; FR-024–FR-029).
+- [ ] T060 [US4] Update `TwinFacade` in `src/main/java/com/ecotwins/twin/TwinFacade.java` to build a `TwinSnapshot` after each applied reading and call `MetricsService.recordSnapshot(...)`; expose `MetricSeries history(String segmentId, MetricType type, LocalDateTime from, LocalDateTime to)`; keep `TwinIngestionService` responsible only for trust/ordering and provide it access to the applied reading for facade callbacks (depends on T035, T045, T054, T059; FR-024–FR-027).
+- [ ] T061 [US4] Add `seconds` conversion and unit handling for idle/CO₂ in `src/main/java/com/ecotwins/twin/metrics/MetricsService.java`; store `IDLE_SECONDS` as `double` seconds and `CO2_GRAMS` as `double` grams, and preserve the estimate labeling in returned units (depends on T007, T059; FR-022, FR-029).
+
+**Checkpoint**: US4 works with US1–US3 — metrics are reproducible, queryable, and retention-bounded.
+
+---
+
+## Phase 7: User Story 5 - View the Digital Twin Monitoring Page (Priority: P2)
+
+**Goal**: Provide a headless monitoring view model, JSON snapshot, and a self-contained monitoring page that polls and refreshes.
+
+**Independent Test**: Open the page while the twin updates and confirm every modeled segment is shown, indicators match state, metrics/history are visible, stale segments are indicated, and the page refreshes within 2 seconds.
+
+**Depends on**: US1–US4.
+
+### Tests for User Story 5
+
+- [ ] T062 [P] [US5] Write `MonitoringViewServiceTest` in `src/test/java/com/ecotwins/twin/view/MonitoringViewServiceTest.java` covering: every modeled segment has an indicator; indicator values match the twin snapshot; stale flag uses `STALE_AFTER`; congestion/emission history series are included; unknown segments are not fabricated (FR-031–FR-036).
+- [ ] T063 [P] [US5] Write `MonitoringViewJsonCodecTest` in `src/test/java/com/ecotwins/twin/view/MonitoringViewJsonCodecTest.java` covering: round-trip encode/decode; simulated timestamps use ISO-8601; null corridor segment IDs survive; units and estimate labels are present (FR-029, FR-033–FR-035).
+- [ ] T064 [P] [US5] Write `MonitoringHttpServerTest` in `src/test/java/com/ecotwins/twin/view/MonitoringHttpServerTest.java` covering: `GET /api/twin/monitoring` returns `200` and valid JSON; `GET /` returns `200` and HTML content type; unknown path returns `404`; a new twin update changes the JSON payload within two polls (SC-006).
+- [ ] T065 [P] [US5] Write `MonitoringViewIsolationTest` in `src/test/java/com/ecotwins/twin/view/MonitoringViewIsolationTest.java` asserting the view exposes no forecasting, emergency, or routing controls/fields and labels simulated data distinctly (FR-035).
+
+### Implementation for User Story 5
+
+- [ ] T066 [US5] Implement `MonitoringViewService` in `src/main/java/com/ecotwins/twin/view/MonitoringViewService.java` with exact signature `MonitoringView build(TwinSnapshot snapshot, MetricSeries congestionHistory, MetricSeries emissionHistory)`; derive one `SegmentIndicator` per `RoadNetworkPort.segments()` entry, mark stale using `SegmentTwinState.isStale`, and include current congestion/CO₂ values (depends on T009, T021–T024, T045; FR-031–FR-036).
+- [ ] T067 [US5] Implement `MonitoringViewJsonCodec` in `src/main/java/com/ecotwins/twin/view/MonitoringViewJsonCodec.java` using a Jackson `ObjectMapper` with `JavaTimeModule` and `WRITE_DATES_AS_TIMESTAMPS` disabled; expose `String encode(MonitoringView)` and `MonitoringView decode(String)`; reject malformed input with `TwinException` (depends on T024; FR-029, FR-033–FR-035).
+- [ ] T068 [US5] Update `TwinFacade` in `src/main/java/com/ecotwins/twin/TwinFacade.java` with `MonitoringView monitoringView(LocalDateTime from, LocalDateTime to)`; assemble `TwinSnapshot`, congestion and CO₂ history, and delegate to `MonitoringViewService` (depends on T060, T066; FR-031–FR-036).
+- [ ] T069 [US5] Implement `MonitoringHttpServer` in `src/main/java/com/ecotwins/twin/view/MonitoringHttpServer.java` using JDK `com.sun.net.httpserver.HttpServer`; expose `void start()`, `void stop()`, and `int port()`; serve `GET /api/twin/monitoring` via `MonitoringViewJsonCodec` and `GET /` with `text/html; charset=utf-8` from the static page resource; return `404` for unknown paths (depends on T067–T068; FR-031–FR-035).
+- [ ] T070 [US5] Create `Front-end/monitoring/digital-twin-monitor.html` as a self-contained page (inline CSS/JS, no external libraries): fetch `/api/twin/monitoring` every `1000 ms`; render one card per segment with segment ID, congestion label/color, blocked flag, stale flag, idle duration, and CO₂ grams; show corridor totals; show congestion and CO₂ history using inline SVG polylines; visibly label traffic/emissions as simulated/estimated and road geometry as real; show `lastUpdatedSimulatedTime`; display a visible warning when fetch fails (FR-031–FR-036).
+- [ ] T071 [US5] Add a `main` method or launcher in `src/main/java/com/ecotwins/twin/view/MonitoringHttpServer.java` (or `src/main/java/com/ecotwins/twin/TwinDemoLauncher.java`) that wires `DefaultCorridorReference`, `DefaultEmissionRates`, `InMemoryVerifiedReadingSource`, `TwinFacade`, and `MonitoringHttpServer` on port `8089`; document the run command in `docs/twin-monitoring.md` (depends on T069–T070; FR-031).
+
+**Checkpoint**: US5 works with US1–US4 — the monitoring page renders real corridor segments and refreshes from the twin.
+
+---
+
+## Phase 8: Polish & Cross-Cutting Concerns
+
+**Purpose**: Documentation, end-to-end verification, performance, hardening, and spec convergence.
+
+- [ ] T072 [P] Write `docs/twin-monitoring.md` documenting: twin state model, congestion formula and thresholds, idle/emission formula and default rates, metric types and units, stale rule, retention, trust boundary, monitoring endpoints, run command, and explicit statements that traffic/emissions are simulated estimates and that no forecasting/emergency/routing behavior exists here.
+- [ ] T073 [P] Write `TwinDefaultsTest` in `src/test/java/com/ecotwins/twin/config/TwinDefaultsTest.java` asserting default thresholds/rates match the documented values and that changing a rate changes the estimate predictably (FR-019).
+- [ ] T074 Write `TwinEndToEndTest` in `src/test/java/com/ecotwins/twin/TwinEndToEndTest.java` covering: build fixture → offer verified readings → poll → confirm state/congestion/emissions/metrics → query history → build monitoring view → assert unverified/duplicate/older readings do not change results (FR-001–FR-036).
+- [ ] T075 [P] Write `TwinPerformanceTest` in `src/test/java/com/ecotwins/twin/TwinPerformanceTest.java` confirming a 24-hour simulated reading sequence (e.g., 1 reading/minute × 5 segments = 7200 readings) processes and answers a history query within 3 seconds on the local test environment (SC-003, SC-008).
+- [ ] T076 [P] Write `TwinReproducibilityTest` in `src/test/java/com/ecotwins/twin/TwinReproducibilityTest.java` confirming identical reading sequences and configuration produce identical congestion, emission, and metric outputs across repeated runs within `1e-9` (SC-002, SC-005).
+- [ ] T077 Perform robustness hardening across `src/main/java/com/ecotwins/twin/`: never mutate state after rejection, guard nulls, avoid unbounded history growth, keep totals consistent, avoid logging reading payloads or secrets, and fail closed on mapping/verification errors.
+- [ ] T078 Run `mvn test` from the repository root (`pom.xml`) and fix all compilation and test failures until the suite is green; if Phase 03 is absent, keep T033/T036 unimplemented and record the blocker in `docs/twin-monitoring.md` rather than weakening verification.
+- [ ] T079 Review `specs/003-digital-twin-emissions/spec.md` against the implementation and record remaining FR/SC gaps in `docs/twin-monitoring.md`; do not silently expand scope into Phases 05–08.
+
+---
+
+## Dependencies & Execution Order
+
+### Phase Dependencies
+
+- **Phase 1 (Setup)**: Starts immediately.
+- **Phase 2 (Foundational)**: Depends on Setup; blocks every user story.
+- **Phase 3 (US1)**: Depends on Foundational; delivers the MVP.
+- **Phase 4 (US2)**: Depends on US1.
+- **Phase 5 (US3)**: Depends on US1 and US2.
+- **Phase 6 (US4)**: Depends on US1–US3.
+- **Phase 7 (US5)**: Depends on US1–US4.
+- **Phase 8 (Polish)**: Depends on all desired user stories.
+
+### User Story Dependencies
+
+- **US1 (P1)**: No dependency on other stories after Foundational; MVP.
+- **US2 (P1)**: Requires US1 state and ingestion.
+- **US3 (P1)**: Requires US1 latest readings and US2 state/congestion.
+- **US4 (P2)**: Requires US1–US3 to build `TwinSnapshot`.
+- **US5 (P2)**: Requires US1–US4 to render current and historical data.
+
+### Within Each User Story
+
+- Tests are listed first. Java tests that reference not-yet-created classes will not compile until the phase's implementation tasks exist; run `mvn test` after completing the phase's implementation tasks.
+- Models/records before services; services before integration.
+- Finish the phase checkpoint before moving to the next priority.
+
+### Parallel Opportunities
+
+- Setup: T003 and T004 in parallel after T001–T002.
+- Foundational: T005–T009, T026 in parallel; T010 after T008–T009; T011 after T005; T012 after T006; T013 after T006; T014 after T012–T013; T015–T019 sequential where dependent; T020 after T007; T021 after T020; T022 after T014/T019; T023 after T006; T024 after T021–T023; T025 independent; T027 after T026; T028–T030 tests in parallel.
+- US1: T031–T032 tests in parallel; T033 after Phase 03; T034–T035 sequential; T036 after Phase 03; T037 after T034–T035.
+- US2: T038–T041 tests in parallel; T042–T043 in parallel; T044 after T042; T045 after T043–T044.
+- US3: T046–T049 tests in parallel; T050–T053 sequential where dependent; T054 after T045 and T053.
+- US4: T055–T057 tests in parallel; T058–T059 sequential; T060–T061 after.
+- US5: T062–T065 tests in parallel; T066–T067 in parallel; T068 after T060/T066; T069 after T067–T068; T070–T071 after T069.
+- Polish: T072–T073, T075–T076 in parallel; T074 after US1–US5; T077–T079 last.
+
+---
+
+## Parallel Example: User Story 1
+
+```bash
+# After Foundational is complete:
+Task: "Write DigitalTwinStateTest in src/test/java/com/ecotwins/twin/state/DigitalTwinStateTest.java"
+Task: "Write TwinIngestionServiceTest in src/test/java/com/ecotwins/twin/state/TwinIngestionServiceTest.java"
+Task: "Write SensorReadingAdapterTest in src/test/java/com/ecotwins/twin/integration/SensorReadingAdapterTest.java"
+```
+
+## Parallel Example: User Story 2
+
+```bash
+# After US1 is complete:
+Task: "Write CongestionClassifierTest in src/test/java/com/ecotwins/twin/congestion/CongestionClassifierTest.java"
+Task: "Write TrafficAggregatorTest in src/test/java/com/ecotwins/twin/congestion/TrafficAggregatorTest.java"
+Task: "Implement CongestionClassifier in src/main/java/com/ecotwins/twin/congestion/CongestionClassifier.java"
+Task: "Implement TrafficAggregator in src/main/java/com/ecotwins/twin/congestion/TrafficAggregator.java"
+```
+
+---
+
+## Implementation Strategy
+
+### MVP First (US1 Only)
+
+1. Complete Phase 1 (T001–T004).
+2. Complete Phase 2 (T005–T030).
+3. Complete Phase 3 (US1, T031–T037).
+4. **STOP and VALIDATE**: run `mvn test`; confirm ingestion ordering, trust rejection, and state queries pass.
+5. The MVP proves a trusted, updating per-segment twin state.
+
+### Incremental Delivery
+
+1. Foundation + US1 → trusted twin state (MVP).
+2. Add US2 → congestion and corridor summaries.
+3. Add US3 → idle time and CO₂ estimates.
+4. Add US4 → current/historical reproducible metrics.
+5. Add US5 → monitoring page with refresh.
+6. Polish → documentation, end-to-end, performance, reproducibility, hardening.
+
+### Notes for a Lower-Cost Model
+
+- Follow task order and do not skip Phase 2.
+- Use the exact package names and file paths in the tasks.
+- Implement the formulas exactly as stated in the assumptions; do not invent alternative thresholds or units.
+- The twin core must compile without Phase 03 by using `TrafficReading`; only T033/T036 require Phase 03.
+- Never set `TrafficReading.verified = true` inside the twin or adapter; it comes only from the trusted source.
+- Never create emergency or forecast domain types in this feature.
+- On any failure, fail closed: do not partially apply a reading or partially update metrics.
+- Run `mvn test` after each phase and fix failures before advancing.
+
+---
+
+## Requirement Traceability (summary)
+
+| Requirements | Primary tasks |
+|---|---|
+| FR-001–FR-007 (trusted ingestion, state, ordering, reset, labels) | T011, T025–T027, T034–T037, T044, T060 |
+| FR-008–FR-014 (congestion levels, blocking, summaries, no forecast/emergency) | T006, T042–T045, T038–T041 |
+| FR-015–FR-023 (idle time, CO₂ formula, aggregation, labels, missing rates) | T015–T019, T050–T054, T046–T049 |
+| FR-024–FR-030 (current/history metrics, reproducibility, retention, reset) | T007, T020–T022, T058–T061, T055–T057 |
+| FR-031–FR-036 (monitoring view, refresh, stale, labels, no later-phase controls) | T023–T024, T066–T071, T062–T065 |
+| SC-001–SC-010 | T031–T032, T038–T041, T046–T049, T055–T057, T074–T076 |
