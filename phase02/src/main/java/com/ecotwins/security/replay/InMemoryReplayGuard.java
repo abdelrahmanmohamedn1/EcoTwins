@@ -88,4 +88,3 @@ public final class InMemoryReplayGuard implements ReplayGuard {
         return base.plus(freshnessWindow);
     }
 }
-

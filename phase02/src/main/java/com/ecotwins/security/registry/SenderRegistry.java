@@ -38,4 +38,3 @@ public interface SenderRegistry {
     /** Add a new credential (key lifecycle); rejects duplicate key binding. */
     void addCredential(CredentialRecord credential);
 }
-

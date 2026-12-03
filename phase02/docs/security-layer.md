@@ -280,4 +280,3 @@ Signal Commands only after verifying Administrator decision + controller signatu
 freshness; auditable + redacted; no hardcoded secrets; no private-key exposure; tests for
 crypto/tamper/wrong-key/replay/freshness/authorization/lifecycle/audit-redaction/e2e; scope not
 expanded into later phases.
-

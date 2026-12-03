@@ -76,4 +76,3 @@ public final class DecisionAuthenticator {
         return signDecision(administratorId, decisionType, subjectId, attributes, clock.instant(), null);
     }
 }
-

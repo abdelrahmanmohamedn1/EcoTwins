@@ -1,9 +1,12 @@
 # Implementation Plan: Cryptography & Registered Sender Management
 
-**Feature:** 001-crypto-sender-management  
-**Roadmap phase:** Phase 02  
-**Status:** Reconstructed execution plan for the implementation on my-work  
-**Specification:** spec.md  
+**Feature:** 001-crypto-sender-management
+
+**Roadmap phase:** Phase 02
+
+**Status:** Reconstructed execution plan for the implementation on my-work
+
+**Specification:** spec.md
 **Checklist:** task
 
 ## Scope
@@ -82,4 +85,3 @@ All cryptographic operations use standard Java cryptography APIs. The implementa
 - No HSM/PKCS11, certificate revocation service, key escrow, network clock synchronization, or distributed revocation is included.
 - The Signal model tracks only minimal simulated state; real signal timing semantics belong to a later phase.
 - Emergency acceptance, Driver confirmation, and traffic/routing behavior are explicitly deferred.
-

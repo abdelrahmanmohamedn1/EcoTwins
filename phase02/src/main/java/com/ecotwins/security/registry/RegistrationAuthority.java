@@ -222,4 +222,3 @@ public final class RegistrationAuthority {
         auditLogger.record(new AuditRecord(random.randomId(), clock.instant(), eventType, actorId, subjectId, outcome, details));
     }
 }
-

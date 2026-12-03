@@ -1,7 +1,9 @@
 # Feature Specification: Cryptography & Registered Sender Management
 
-**Feature ID:** 001-crypto-sender-management  
-**Roadmap phase:** Phase 02  
+**Feature ID:** 001-crypto-sender-management
+
+**Roadmap phase:** Phase 02
+
 **Status:** Canonical Phase 02 specification, reconstructed from the project artifacts listed below
 
 ## Specification provenance
@@ -169,4 +171,3 @@ This feature does not implement emergency acceptance, Driver-report Administrato
 | FR-031–FR-033: trust facade, deterministic input, configuration | T004, T014, T066–T067 |
 | SC-001–SC-010: scenario and lifecycle criteria | T026–T068 |
 | SC-011: verification performance | T069 |
-
