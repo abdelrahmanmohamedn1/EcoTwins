@@ -2,7 +2,7 @@
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-12-02
-**Feature**: [spec.md](../spec.md)
+**Feature**: [spec.md](../specs/001-crypto-sender-management/spec.md)
 
 ## Content Quality
 
@@ -31,7 +31,7 @@
 
 ## Notes
 
-- Validation passed on the first iteration.
+- Reviewed against the canonical feature specification at specs/001-crypto-sender-management/spec.md.
 - Cryptographic terminology (signatures, encryption, timestamps, one-time numbers) is retained because it is the subject of the feature, not a stack choice; specific algorithms, key sizes, storage, and protocol details are intentionally deferred to `/speckit.plan` per Constitution Principle VII.
 - `GLOSSARY.md` was not present in the repository at specification time. Terminology is derived from `plan.md` and the Constitution; reconcile when the glossary is added.
 - SC-011 assumes the demonstration environment and its documented simulation update cycle will be defined during planning.

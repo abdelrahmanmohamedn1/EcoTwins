@@ -1,0 +1,18 @@
+# Build output
+target/
+
+# Key material & keystores (never commit secrets)
+*.p12
+*.pfx
+*.jks
+keys/
+
+# Logs
+*.log
+audit/
+
+# IDE / OS noise
+.idea/
+*.iml
+.vscode/
+.DS_Store
