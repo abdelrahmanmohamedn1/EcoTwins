@@ -4,7 +4,7 @@
 **Roadmap phase:** Phase 02  
 **Status:** Reconstructed execution plan for the implementation on my-work  
 **Specification:** spec.md  
-**Checklist:** phase02/task
+**Checklist:** task
 
 ## Scope
 

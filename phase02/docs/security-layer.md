@@ -6,8 +6,8 @@ signed + encrypted messages, integrity + freshness + replay protection, authenti
 decisions, verified Signal Commands, and security auditing. It does **not** implement emergency
 acceptance, traffic simulation, forecasting, routing, dashboards, or any later-phase behavior.
 
-Source specification for this phase: `phase02/requirements.md`. Task checklist: `phase02/task`.
-Constitution: `constitution.md`. Vocabulary: `Glossary.md`. See **Requirement gaps** below.
+Source specification for this phase: `requirements.md`. Task checklist: `task`.
+Constitution: `../constitution.md`. Vocabulary: `../Glossary.md`. See **Requirement gaps** below.
 
 ---
 
@@ -245,7 +245,7 @@ in the local test environment.
 
 ## Limitations & requirement gaps (T073)
 
-1. **Specification provenance and traceability.** The checklist referenced specs/001-crypto-sender-management/spec.md, which was absent at the start of implementation. The canonical feature specification and plan now live in that directory. They were reconstructed from the Phase 02 overview, Constitution, Glossary, task checklist, and acceptance tests; they do not claim to reproduce missing original wording. The implementation was reviewed against this canonical spec, and the implementation trade-offs and later-phase exclusions below remain explicit.2. **PKCS12 asymmetric keys.** Native X.509-cert key entries aren't created (no JDK self-signed-cert
+1. **Specification provenance and traceability.** The checklist referenced ../specs/001-crypto-sender-management/spec.md, which was absent at the start of implementation. The canonical feature specification and plan now live in ../specs/001-crypto-sender-management/. They were reconstructed from the Phase 02 overview, Constitution, Glossary, task checklist, and acceptance tests; they do not claim to reproduce missing original wording. The implementation was reviewed against this canonical spec, and the implementation trade-offs and later-phase exclusions below remain explicit.2. **PKCS12 asymmetric keys.** Native X.509-cert key entries aren't created (no JDK self-signed-cert
    API, no extra deps); keys are stored as password-protected PKCS12 **secret-key bags** of encoded
    key bytes (see above). Functionally a password-protected PKCS12 keystore; documented.
 3. **Signal semantics.** `SignalState` is minimal (`signalId, mode, version`); accepted command sets

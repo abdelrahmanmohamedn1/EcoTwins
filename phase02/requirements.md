@@ -2,7 +2,7 @@
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-12-02
-**Feature**: [spec.md](../specs/001-crypto-sender-management/spec.md)
+**Feature**: [spec.md](specs/001-crypto-sender-management/spec.md)
 
 ## Content Quality
 

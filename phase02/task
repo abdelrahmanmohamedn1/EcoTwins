@@ -8,16 +8,16 @@ description: "Task list for Cryptography & Registered Sender Management"
 
 **Input**: Design documents from `specs/001-crypto-sender-management/`
 
-**Prerequisites**: `spec.md` (available). `plan.md`, `data-model.md`, `contracts/`, and `research.md` are **not present**. These tasks embed explicit implementation assumptions so a lower-cost model can execute them without guessing. If `/speckit.plan` is later run and contradicts these assumptions, regenerate this file.
+**Prerequisites**: `spec.md` and `plan.md` are available. Detailed `data-model.md`, `contracts/`, and `research.md` artifacts are not part of this Phase 2 package; interfaces and implementation decisions are documented in `plan.md` and the source code.
 
 **Tests**: Included because Constitution Principle X requires automated tests for security behavior, replay rejection, cryptographic verification, and command authorization. Test tasks are marked in each user-story phase.
 
 **Organization**: Tasks are grouped by user story so each increment can be implemented and tested.
 
-## Implementation Assumptions (until `plan.md` exists)
+## Implementation Assumptions
 
 - **Language/runtime**: Java 17 (records, sealed types, `java.security` Ed25519 support).
-- **Build**: Maven 3.9+, single module at repository root.
+- **Build**: Maven 3.9+, single module rooted in this phase02 directory.
 - **Dependencies**: JUnit 5.10.x, Jackson Databind 2.17.x, Maven Surefire 3.2.x. No other third-party libraries.
 - **Signing**: Ed25519 via `java.security.Signature` with algorithm `Ed25519`.
 - **Encryption**: AES-256-GCM for payload confidentiality, RSA-2048 OAEP-SHA-256 for wrapping the AES key (`RSA/ECB/OAEPWithSHA-256AndMGF1Padding`). Fresh random 12-byte IV and 32-byte AES key per message.
@@ -271,7 +271,7 @@ description: "Task list for Cryptography & Registered Sender Management"
 
 ### Within Each User Story
 
-- Write/replace test files first where practical. Java tests that reference not-yet-created classes will not compile until the implementation tasks in that phase are complete; run `mvn test` only after the phase's implementation tasks exist.
+- Write/replace test files first where practical. Java tests that reference not-yet-created classes will not compile until the implementation tasks in that phase are complete; run `mvn test` from this phase02 directory only after the phase's implementation tasks exist.
 - Records/enums before services.
 - Services before integration points.
 - Finish a story's checkpoint before moving to the next priority.
