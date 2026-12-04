@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>EcoTwins Integrated Dashboard</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        body { font-family: system-ui, sans-serif; margin: 1.5rem; color: #1a1a1a; }
+        h1 { font-size: 1.4rem; }
+        section { border: 1px solid #ddd; border-radius: 6px; padding: 1rem; margin: 1rem 0; }
+        section h2 { font-size: 1.05rem; margin-top: 0; }
+        .labels span { display: inline-block; padding: 2px 8px; border-radius: 4px; margin: 2px;
+            background: #eee; font-size: .75rem; font-weight: 600; }
+        .label-simulated { background: #d1e7dd; }
+        .label-estimate { background: #cfe2ff; }
+        .label-stale { background: #fff3cd; }
+        .label-unavailable { background: #f8d7da; }
+        button { margin: 2px; padding: .35rem .7rem; }
+        pre { background: #f7f7f7; padding: .5rem; overflow: auto; max-height: 16rem; font-size: .8rem; }
+        .muted { color: #666; font-size: .85rem; }
+    </style>
+</head>
+<body>
+    <h1>EcoTwins Integrated Dashboard</h1>
+    <p class="muted">Read-only view. Simulated corridor; no real-world integration.
+       Authenticity is not incident confirmation. Baseline evaluation vs BASELINE-FIXED-TIME.</p>
+    <div class="labels">
+        <span class="label-simulated">SIMULATED</span>
+        <span class="label-estimate">SIMULATED_ESTIMATE</span>
+        <span class="label-stale">STALE</span>
+        <span class="label-unavailable">UNAVAILABLE</span>
+    </div>
+
+    <!-- Scenario controls (mutations only via explicit POST actions) -->
+    <section id="scenario-controls">
+        <h2>Scenario controls</h2>
+        <label>Scenario <select id="scenario-select"></select></label>
+        <div>
+            <button id="btn-start" type="button">Start</button>
+            <button id="btn-pause" type="button">Pause</button>
+            <button id="btn-resume" type="button">Resume</button>
+            <button id="btn-step" type="button">Step</button>
+            <button id="btn-abort" type="button">Abort</button>
+            <button id="btn-reset" type="button">Reset</button>
+        </div>
+        <p class="muted" id="scenario-status"></p>
+    </section>
+
+    <section id="traffic-emissions-forecast">
+        <h2>Traffic / Emissions / Forecast</h2>
+        <div id="traffic-section"></div>
+        <div id="emissions-section"></div>
+        <div id="forecast-section"></div>
+        <div id="predicted-events-section"></div>
+        <div id="proposals-section"></div>
+        <div id="commands-section"></div>
+    </section>
+
+    <section id="emergency-rescue">
+        <h2>Emergency / Rescue</h2>
+        <div id="reports-section"></div>
+        <div id="active-emergencies-section"></div>
+        <div id="urgency-order-section"></div>
+        <div id="rescue-cases-section"></div>
+    </section>
+
+    <section id="security-verification">
+        <h2>Security verification</h2>
+        <p class="muted">Sender authenticity is shown separately from incident confirmation.</p>
+        <div id="security-section"></div>
+    </section>
+
+    <section id="evaluation">
+        <h2>Evaluation (baseline comparison)</h2>
+        <div id="evaluation-section"></div>
+    </section>
+
+    <section id="audit">
+        <h2>Audit trail</h2>
+        <div id="audit-section"></div>
+    </section>
+
+    <script src="/ecotwins-dashboard.js"></script>
+</body>
+</html>

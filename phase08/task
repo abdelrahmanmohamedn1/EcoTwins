@@ -15,7 +15,7 @@
 
 **Language/build**: Java 17, Maven, JUnit 5, Jackson Databind with `JavaTimeModule`. The dashboard HTTP server uses the JDK built-in `com.sun.net.httpserver.HttpServer`; do not add Spring, Javalin, Spark, a browser framework, or a database. Phase 01 crypto tasks already created `pom.xml`; if it exists, only add missing dependencies.
 
-**Base package**: `com.ecotwins.demo`, subpackages `config`, `error`, `model`, `source`, `snapshot`, `scenario`, `security`, `evaluation`, `audit`, `view`, `integration`, `web`. Main sources: `src/main/java/com/ecotwins/demo/`. Test sources: `src/test/java/com/ecotwins/demo/`.
+**Base package**: `com.ecotwins.demo`, subpackages `config`, `error`, `model`, `source`, `snapshot`, `scenario`, `security`, `evaluation`, `audit`, `view`, `integration`, `web`. Main sources: `phase08/src/main/java/com/ecotwins/demo/`. Test sources: `phase08/src/test/java/com/ecotwins/demo/`.
 
 **Time**: simulated domain time is `LocalDateTime`; real security/audit time is `Instant`. Never call `LocalDateTime.now()` or `Instant.now()` in domain/view/evaluation services; callers pass both.
 
@@ -28,7 +28,7 @@
 - Phase 07: `com.ecotwins.rescue.RescueCoordinator` with `refresh(LocalDateTime,Instant)`, `urgencyOrder(LocalDateTime)`, `rescueCases()`, `rescueCase(String)`, `dispatch(...)`, `arrive(...)`, `resolve(...)`.
 - If a real prior-phase method name differs, adapt **only** inside `com.ecotwins.demo.integration`; core `model`, `source`, `view`, and `evaluation` code must not import prior packages.
 
-**Prior-phase absence rule**: Core tasks and tests use only Phase 08 fixtures. Integration adapter tasks may remain blocked if a prior phase is not implemented; record the blocker in `docs/integration-dashboard-evaluation.md`. Never create a production adapter that marks unverified data as verified, fabricates a route, or bypasses a prior-phase workflow.
+**Prior-phase absence rule**: Core tasks and tests use only Phase 08 fixtures. Integration adapter tasks may remain blocked if a prior phase is not implemented; record the blocker in `phase08/docs/integration-dashboard-evaluation.md`. Never create a production adapter that marks unverified data as verified, fabricates a route, or bypasses a prior-phase workflow.
 
 **Core records/interfaces** (create exactly these names/signatures unless a later task expands them):
 - `DataAvailability`: `AVAILABLE`, `STALE`, `UNAVAILABLE`, `INVALID`, `FAILED`.
@@ -97,17 +97,17 @@
 
 **Purpose**: Extend the Maven project and create shared configuration/error/enum types.
 
-- [ ] T001 Verify/create `pom.xml` with Java 17, JUnit 5.10.x, Jackson Databind 2.17.x, `jackson-datatype-jsr310` 2.17.x, Surefire 3.2.x, and UTF-8; keep all existing Phase 02–07 dependencies and add only what is missing.
-- [ ] T002 Create the package tree under `src/main/java/com/ecotwins/demo/{config,error,model,source,snapshot,scenario,security,evaluation,audit,view,integration,web}` and matching `src/test/java/com/ecotwins/demo/`; add `package-info.java` to each main package.
-- [ ] T003 [P] Create `src/main/java/com/ecotwins/demo/error/DemoException.java`, `DemoConfigurationException.java`, `ScenarioException.java`, `SourceUnavailableException.java`, and `EvaluationException.java`; extend `RuntimeException` with `String` and `String,Throwable` constructors.
-- [ ] T004 [P] Create `src/main/java/com/ecotwins/demo/config/DemoDefaults.java` with every constant in the assumptions.
-- [ ] T005 [P] Create `src/main/java/com/ecotwins/demo/model/RunStatus.java` and `ScenarioStage.java` with the values in the assumptions.
-- [ ] T006 [P] Create `src/main/java/com/ecotwins/demo/model/DataAvailability.java` and `ScenarioEventType.java` with the values in the assumptions.
-- [ ] T007 [P] Create `src/main/java/com/ecotwins/demo/security/SecurityEventType.java`, `VerificationOutcome.java`, and `AuditCategory.java` with the values in the assumptions.
-- [ ] T008 [P] Create `src/main/java/com/ecotwins/demo/evaluation/MetricAvailability.java`, `ImprovementDirection.java`, `ComparisonOutcome.java`, and `EvaluationConclusion.java` with the values in the assumptions.
-- [ ] T009 [P] Create `src/main/java/com/ecotwins/demo/evaluation/EvaluationMetricKeys.java` with the six keys, display names, units, and directions from the assumptions.
-- [ ] T010 Create `src/main/java/com/ecotwins/demo/config/DemoConfiguration.java` record with `String baselinePlanId`, `Duration viewStaleAfter`, `Duration evaluationMaxDuration`, `int httpPort`; validate nonblank ID, positive durations/port, and a `defaults()` factory.
-- [ ] T011 [P] Create `docs/integration-dashboard-evaluation.md` with scope, prerequisites, exact run commands (`mvn -q test`, `mvn -q -DskipTests package`), and a note that integration adapters require Phases 02–07.
+- [x] T001 Verify/create `phase08/pom.xml` with Java 17, JUnit 5.10.x, Jackson Databind 2.17.x, `jackson-datatype-jsr310` 2.17.x, Surefire 3.2.x, and UTF-8; Phase 08 is its own Maven module `com.ecotwins:ecotwins-phase08` under reactor-parent root `pom.xml` (`packaging pom`, modules `phase02` + `phase08`, Phase 02 unmodified); keep all existing Phase 02-07 dependencies and add only what is missing; root `mvn test` is the build entry point.
+- [x] T002 Create the package tree under `phase08/src/main/java/com/ecotwins/demo/{config,error,model,source,snapshot,scenario,security,evaluation,audit,view,integration,web}` and matching `phase08/src/test/java/com/ecotwins/demo/`; add `package-info.java` to each main package.
+- [x] T003 [P] Create `phase08/src/main/java/com/ecotwins/demo/error/DemoException.java`, `DemoConfigurationException.java`, `ScenarioException.java`, `SourceUnavailableException.java`, and `EvaluationException.java`; extend `RuntimeException` with `String` and `String,Throwable` constructors.
+- [x] T004 [P] Create `phase08/src/main/java/com/ecotwins/demo/config/DemoDefaults.java` with every constant in the assumptions.
+- [x] T005 [P] Create `phase08/src/main/java/com/ecotwins/demo/model/RunStatus.java` and `ScenarioStage.java` with the values in the assumptions.
+- [x] T006 [P] Create `phase08/src/main/java/com/ecotwins/demo/model/DataAvailability.java` and `ScenarioEventType.java` with the values in the assumptions.
+- [x] T007 [P] Create `phase08/src/main/java/com/ecotwins/demo/security/SecurityEventType.java`, `VerificationOutcome.java`, and `AuditCategory.java` with the values in the assumptions.
+- [x] T008 [P] Create `phase08/src/main/java/com/ecotwins/demo/evaluation/MetricAvailability.java`, `ImprovementDirection.java`, `ComparisonOutcome.java`, and `EvaluationConclusion.java` with the values in the assumptions.
+- [x] T009 [P] Create `phase08/src/main/java/com/ecotwins/demo/evaluation/EvaluationMetricKeys.java` with the six keys, display names, units, and directions from the assumptions.
+- [x] T010 Create `phase08/src/main/java/com/ecotwins/demo/config/DemoConfiguration.java` record with `String baselinePlanId`, `Duration viewStaleAfter`, `Duration evaluationMaxDuration`, `int httpPort`; validate nonblank ID, positive durations/port, and a `defaults()` factory.
+- [x] T011 [P] Create `phase08/docs/integration-dashboard-evaluation.md` with scope, prerequisites, exact run commands (`mvn -q test`, `mvn -q -DskipTests package`), and a note that integration adapters require Phases 02–07.
 
 ---
 
@@ -117,42 +117,42 @@
 
 **⚠️ CRITICAL**: No user-story work can begin until this phase is complete.
 
-- [ ] T012 [P] Create `src/main/java/com/ecotwins/demo/model/ViewAvailability.java` with the generic record, factories, invariants, `isAvailable()`, and `requireValue()`.
-- [ ] T013 [P] Create `src/main/java/com/ecotwins/demo/model/ScenarioEvent.java` and `ScenarioDefinition.java` with the exact fields and validations in the assumptions.
-- [ ] T014 [P] Create `src/main/java/com/ecotwins/demo/model/ScenarioRun.java` with the exact fields and transition helpers in the assumptions.
-- [ ] T015 [P] Create `src/main/java/com/ecotwins/demo/model/SegmentTrafficView.java` and `TrafficView.java` with the fields in the assumptions.
-- [ ] T016 [P] Create `src/main/java/com/ecotwins/demo/model/SegmentEmissionView.java` and `EmissionView.java` with the fields in the assumptions.
-- [ ] T017 [P] Create `src/main/java/com/ecotwins/demo/model/ForecastSegmentView.java`, `ForecastView.java`, and `PredictedEventView.java` with the fields in the assumptions.
-- [ ] T018 [P] Create `src/main/java/com/ecotwins/demo/model/ProposalView.java` and `SignalCommandView.java` with the fields in the assumptions.
-- [ ] T019 [P] Create `src/main/java/com/ecotwins/demo/model/ReportView.java` and `ActiveEmergencyView.java` with the fields in the assumptions; never add a report description field.
-- [ ] T020 [P] Create `src/main/java/com/ecotwins/demo/model/RescueCaseView.java`, `UrgencyEntryView.java`, and `UrgencyOrderView.java` with the fields in the assumptions.
-- [ ] T021 [P] Create `src/main/java/com/ecotwins/demo/model/SecurityEventView.java` and `SecurityStatusView.java` with the fields in the assumptions.
-- [ ] T022 [P] Create `src/main/java/com/ecotwins/demo/model/IntegratedView.java` with the exact fields in the assumptions.
-- [ ] T023 [P] Create `src/main/java/com/ecotwins/demo/evaluation/EvaluationMetricValue.java`, `MetricComparison.java`, and `EvaluationReport.java` with the fields in the assumptions.
-- [ ] T024 [P] Create `src/main/java/com/ecotwins/demo/audit/IntegrationAuditEvent.java` and `AuditTrace.java` with the fields in the assumptions.
-- [ ] T025 [P] Create `src/main/java/com/ecotwins/demo/source/TwinViewSource.java` and `ForecastViewSource.java` with the exact methods in the assumptions.
-- [ ] T026 [P] Create `src/main/java/com/ecotwins/demo/source/ControlViewSource.java` and `EmergencyViewSource.java` with the exact methods in the assumptions.
-- [ ] T027 [P] Create `src/main/java/com/ecotwins/demo/source/RescueViewSource.java` and `SecurityViewSource.java` with the exact methods in the assumptions.
-- [ ] T028 [P] Create `src/main/java/com/ecotwins/demo/source/BaselineMetricSource.java` and `ScenarioMetricSource.java` with the exact methods in the assumptions.
-- [ ] T029 [P] Create `src/main/java/com/ecotwins/demo/scenario/ScenarioActionPort.java` with `handle(ScenarioDefinition, ScenarioEvent, LocalDateTime, Instant)`.
-- [ ] T030 [P] Create `src/main/java/com/ecotwins/demo/scenario/ScenarioRunStore.java` and `src/main/java/com/ecotwins/demo/scenario/InMemoryScenarioRunStore.java`; enforce unique run IDs, insertion order, immutable `all()`, and one `activeRun()`.
-- [ ] T031 [P] Create `src/main/java/com/ecotwins/demo/evaluation/EvaluationReportStore.java` and `src/main/java/com/ecotwins/demo/evaluation/InMemoryEvaluationReportStore.java`; store by report ID with idempotent identical saves and conflicting-save rejection.
-- [ ] T032 [P] Create `src/main/java/com/ecotwins/demo/audit/IntegrationAuditPort.java` and `src/main/java/com/ecotwins/demo/audit/InMemoryIntegrationAuditPort.java`; append-only, thread-safe, immutable `readAll()`.
-- [ ] T033 [P] Create `src/main/java/com/ecotwins/demo/source/InMemoryTwinViewSource.java` and `InMemoryForecastViewSource.java`; allow tests to set traffic/emissions/forecast values, availability, predicted events, and simulated time.
-- [ ] T034 [P] Create `src/main/java/com/ecotwins/demo/source/InMemoryControlViewSource.java` and `InMemoryEmergencyViewSource.java`; allow tests to set proposals/commands/reports/active emergencies and availability values.
-- [ ] T035 [P] Create `src/main/java/com/ecotwins/demo/source/InMemoryRescueViewSource.java` and `InMemorySecurityViewSource.java`; allow tests to set urgency order, rescue cases, and security events.
-- [ ] T036 [P] Create `src/main/java/com/ecotwins/demo/source/InMemoryBaselineMetricSource.java` and `InMemoryScenarioMetricSource.java`; allow tests to set baseline/scenario metrics and return immutable maps.
-- [ ] T037 Create `src/main/java/com/ecotwins/demo/security/SensitiveFieldGuard.java`; implement `boolean isSensitiveKey(String)`, `String sanitize(String)`, and `void requireRedacted(String)` using the forbidden tokens in the assumptions.
-- [ ] T038 Create `src/main/java/com/ecotwins/demo/snapshot/IntegrationViewService.java`; `IntegratedView snapshot(ScenarioRun run, LocalDateTime simulatedNow)` reads every source, catches source failures into `ViewAvailability.failed`, marks data older than `DemoDefaults.VIEW_STALE_AFTER` as stale, and never lets one source failure drop other sections.
-- [ ] T039 Create `src/main/java/com/ecotwins/demo/view/IntegrationViewJsonCodec.java` for `IntegratedView` and `src/main/java/com/ecotwins/demo/audit/AuditTraceJsonCodec.java` for `AuditTrace`; use Jackson with `JavaTimeModule`, `WRITE_DATES_AS_TIMESTAMPS=false`, immutable output, `String encode(...)` and matching `decode(String)`; reject malformed JSON with `DemoException`.
-- [ ] T040 Create `src/test/java/com/ecotwins/demo/support/DemoTestFixtures.java` with builders for all view records, scenarios, runs, metrics, audit events, and fixed simulated/real clocks; do not import prior-phase packages.
-- [ ] T041 [P] Write `src/test/java/com/ecotwins/demo/model/ViewAvailabilityTest.java`; verify factories, invariants, stale/unavailable/failed behavior, and `requireValue()`.
-- [ ] T042 [P] Write `src/test/java/com/ecotwins/demo/model/ScenarioModelTest.java`; verify event ordering, unique IDs, stage derivation, run transitions, terminal states, and immutable collections.
-- [ ] T043 [P] Write `src/test/java/com/ecotwins/demo/model/ViewModelTest.java`; verify every view model accepts valid data and rejects negative counts, blank IDs, bad time ranges, and null required fields.
-- [ ] T044 [P] Write `src/test/java/com/ecotwins/demo/source/SourceAndStoreTest.java`; verify in-memory sources, run store `activeRun()`, report store conflicts, and audit append-only behavior.
-- [ ] T045 [P] Write `src/test/java/com/ecotwins/demo/snapshot/IntegrationViewServiceTest.java`; verify all sections populate, source failure becomes `FAILED` without dropping other sections, stale data is marked stale, and warnings are preserved.
-- [ ] T046 [P] Write `src/test/java/com/ecotwins/demo/view/IntegrationViewJsonCodecTest.java` and `src/test/java/com/ecotwins/demo/audit/AuditTraceJsonCodecTest.java`; verify round-trip equality, ISO-8601 times, nullable values, and malformed-input rejection for both codecs.
-- [ ] T047 [P] Write `src/test/java/com/ecotwins/demo/security/SensitiveFieldGuardTest.java`; verify every forbidden token is detected, sanitize removes sensitive text, and benign fields pass.
+- [x] T012 [P] Create `phase08/src/main/java/com/ecotwins/demo/model/ViewAvailability.java` with the generic record, factories, invariants, `isAvailable()`, and `requireValue()`.
+- [x] T013 [P] Create `phase08/src/main/java/com/ecotwins/demo/model/ScenarioEvent.java` and `ScenarioDefinition.java` with the exact fields and validations in the assumptions.
+- [x] T014 [P] Create `phase08/src/main/java/com/ecotwins/demo/model/ScenarioRun.java` with the exact fields and transition helpers in the assumptions.
+- [x] T015 [P] Create `phase08/src/main/java/com/ecotwins/demo/model/SegmentTrafficView.java` and `TrafficView.java` with the fields in the assumptions.
+- [x] T016 [P] Create `phase08/src/main/java/com/ecotwins/demo/model/SegmentEmissionView.java` and `EmissionView.java` with the fields in the assumptions.
+- [x] T017 [P] Create `phase08/src/main/java/com/ecotwins/demo/model/ForecastSegmentView.java`, `ForecastView.java`, and `PredictedEventView.java` with the fields in the assumptions.
+- [x] T018 [P] Create `phase08/src/main/java/com/ecotwins/demo/model/ProposalView.java` and `SignalCommandView.java` with the fields in the assumptions.
+- [x] T019 [P] Create `phase08/src/main/java/com/ecotwins/demo/model/ReportView.java` and `ActiveEmergencyView.java` with the fields in the assumptions; never add a report description field.
+- [x] T020 [P] Create `phase08/src/main/java/com/ecotwins/demo/model/RescueCaseView.java`, `UrgencyEntryView.java`, and `UrgencyOrderView.java` with the fields in the assumptions.
+- [x] T021 [P] Create `phase08/src/main/java/com/ecotwins/demo/model/SecurityEventView.java` and `SecurityStatusView.java` with the fields in the assumptions.
+- [x] T022 [P] Create `phase08/src/main/java/com/ecotwins/demo/model/IntegratedView.java` with the exact fields in the assumptions.
+- [x] T023 [P] Create `phase08/src/main/java/com/ecotwins/demo/evaluation/EvaluationMetricValue.java`, `MetricComparison.java`, and `EvaluationReport.java` with the fields in the assumptions.
+- [x] T024 [P] Create `phase08/src/main/java/com/ecotwins/demo/audit/IntegrationAuditEvent.java` and `AuditTrace.java` with the fields in the assumptions.
+- [x] T025 [P] Create `phase08/src/main/java/com/ecotwins/demo/source/TwinViewSource.java` and `ForecastViewSource.java` with the exact methods in the assumptions.
+- [x] T026 [P] Create `phase08/src/main/java/com/ecotwins/demo/source/ControlViewSource.java` and `EmergencyViewSource.java` with the exact methods in the assumptions.
+- [x] T027 [P] Create `phase08/src/main/java/com/ecotwins/demo/source/RescueViewSource.java` and `SecurityViewSource.java` with the exact methods in the assumptions.
+- [x] T028 [P] Create `phase08/src/main/java/com/ecotwins/demo/source/BaselineMetricSource.java` and `ScenarioMetricSource.java` with the exact methods in the assumptions.
+- [x] T029 [P] Create `phase08/src/main/java/com/ecotwins/demo/scenario/ScenarioActionPort.java` with `handle(ScenarioDefinition, ScenarioEvent, LocalDateTime, Instant)`.
+- [x] T030 [P] Create `phase08/src/main/java/com/ecotwins/demo/scenario/ScenarioRunStore.java` and `phase08/src/main/java/com/ecotwins/demo/scenario/InMemoryScenarioRunStore.java`; enforce unique run IDs, insertion order, immutable `all()`, and one `activeRun()`.
+- [x] T031 [P] Create `phase08/src/main/java/com/ecotwins/demo/evaluation/EvaluationReportStore.java` and `phase08/src/main/java/com/ecotwins/demo/evaluation/InMemoryEvaluationReportStore.java`; store by report ID with idempotent identical saves and conflicting-save rejection.
+- [x] T032 [P] Create `phase08/src/main/java/com/ecotwins/demo/audit/IntegrationAuditPort.java` and `phase08/src/main/java/com/ecotwins/demo/audit/InMemoryIntegrationAuditPort.java`; append-only, thread-safe, immutable `readAll()`.
+- [x] T033 [P] Create `phase08/src/main/java/com/ecotwins/demo/source/InMemoryTwinViewSource.java` and `InMemoryForecastViewSource.java`; allow tests to set traffic/emissions/forecast values, availability, predicted events, and simulated time.
+- [x] T034 [P] Create `phase08/src/main/java/com/ecotwins/demo/source/InMemoryControlViewSource.java` and `InMemoryEmergencyViewSource.java`; allow tests to set proposals/commands/reports/active emergencies and availability values.
+- [x] T035 [P] Create `phase08/src/main/java/com/ecotwins/demo/source/InMemoryRescueViewSource.java` and `InMemorySecurityViewSource.java`; allow tests to set urgency order, rescue cases, and security events.
+- [x] T036 [P] Create `phase08/src/main/java/com/ecotwins/demo/source/InMemoryBaselineMetricSource.java` and `InMemoryScenarioMetricSource.java`; allow tests to set baseline/scenario metrics and return immutable maps.
+- [x] T037 Create `phase08/src/main/java/com/ecotwins/demo/security/SensitiveFieldGuard.java`; implement `boolean isSensitiveKey(String)`, `String sanitize(String)`, and `void requireRedacted(String)` using the forbidden tokens in the assumptions.
+- [x] T038 Create `phase08/src/main/java/com/ecotwins/demo/snapshot/IntegrationViewService.java`; `IntegratedView snapshot(ScenarioRun run, LocalDateTime simulatedNow)` reads every source, catches source failures into `ViewAvailability.failed`, marks data older than `DemoDefaults.VIEW_STALE_AFTER` as stale, and never lets one source failure drop other sections.
+- [x] T039 Create `phase08/src/main/java/com/ecotwins/demo/view/IntegrationViewJsonCodec.java` for `IntegratedView` and `phase08/src/main/java/com/ecotwins/demo/audit/AuditTraceJsonCodec.java` for `AuditTrace`; use Jackson with `JavaTimeModule`, `WRITE_DATES_AS_TIMESTAMPS=false`, immutable output, `String encode(...)` and matching `decode(String)`; reject malformed JSON with `DemoException`.
+- [x] T040 Create `phase08/src/test/java/com/ecotwins/demo/support/DemoTestFixtures.java` with builders for all view records, scenarios, runs, metrics, audit events, and fixed simulated/real clocks; do not import prior-phase packages.
+- [x] T041 [P] Write `phase08/src/test/java/com/ecotwins/demo/model/ViewAvailabilityTest.java`; verify factories, invariants, stale/unavailable/failed behavior, and `requireValue()`.
+- [x] T042 [P] Write `phase08/src/test/java/com/ecotwins/demo/model/ScenarioModelTest.java`; verify event ordering, unique IDs, stage derivation, run transitions, terminal states, and immutable collections.
+- [x] T043 [P] Write `phase08/src/test/java/com/ecotwins/demo/model/ViewModelTest.java`; verify every view model accepts valid data and rejects negative counts, blank IDs, bad time ranges, and null required fields.
+- [x] T044 [P] Write `phase08/src/test/java/com/ecotwins/demo/source/SourceAndStoreTest.java`; verify in-memory sources, run store `activeRun()`, report store conflicts, and audit append-only behavior.
+- [x] T045 [P] Write `phase08/src/test/java/com/ecotwins/demo/snapshot/IntegrationViewServiceTest.java`; verify all sections populate, source failure becomes `FAILED` without dropping other sections, stale data is marked stale, and warnings are preserved.
+- [x] T046 [P] Write `phase08/src/test/java/com/ecotwins/demo/view/IntegrationViewJsonCodecTest.java` and `phase08/src/test/java/com/ecotwins/demo/audit/AuditTraceJsonCodecTest.java`; verify round-trip equality, ISO-8601 times, nullable values, and malformed-input rejection for both codecs.
+- [x] T047 [P] Write `phase08/src/test/java/com/ecotwins/demo/security/SensitiveFieldGuardTest.java`; verify every forbidden token is detected, sanitize removes sensitive text, and benign fields pass.
 
 **Checkpoint**: Foundation ready — view models, source ports, stores, snapshot assembly, JSON support, and fixtures compile and pass unit tests.
 
@@ -166,32 +166,32 @@
 
 ### Tests for User Story 1
 
-- [ ] T048 [P] [US1] Write `src/test/java/com/ecotwins/demo/scenario/ScenarioRunServiceStartTest.java`; verify start creates a `RUNNING` run at index 0, copies configuration, marks `SETUP`, and rejects an unknown scenario.
-- [ ] T049 [P] [US1] Write `src/test/java/com/ecotwins/demo/scenario/ScenarioRunControlTest.java`; verify pause, resume, abort, terminal-state protection, and no event execution while paused.
-- [ ] T050 [P] [US1] Write `src/test/java/com/ecotwins/demo/scenario/ScenarioResetTest.java`; verify reset aborts the old run, creates a fresh run for the same scenario, clears presentation state, and preserves old audit events.
-- [ ] T051 [P] [US1] Write `src/test/java/com/ecotwins/demo/scenario/ScenarioValidationTest.java`; reject unsorted events, duplicate event IDs, missing stages, blank IDs, and incompatible configuration.
-- [ ] T052 [P] [US1] Write `src/test/java/com/ecotwins/demo/scenario/ScenarioConcurrencyTest.java`; verify a second start is rejected while a run is `RUNNING` or `PAUSED`, and allowed after completion/abort.
-- [ ] T053 [P] [US1] Write `src/test/java/com/ecotwins/demo/scenario/EndToEndScenarioServiceTest.java`; verify every event is handled in order, stages complete once, and the run ends `COMPLETED` with no duplicate stage entries.
-- [ ] T054 [P] [US1] Write `src/test/java/com/ecotwins/demo/scenario/ScenarioFailureTest.java`; make the fake action port throw at a stage and verify `INCOMPLETE`, a recorded reason, preserved prior stages, and no `COMPLETED` status.
+- [x] T048 [P] [US1] Write `phase08/src/test/java/com/ecotwins/demo/scenario/ScenarioRunServiceStartTest.java`; verify start creates a `RUNNING` run at index 0, copies configuration, marks `SETUP`, and rejects an unknown scenario.
+- [x] T049 [P] [US1] Write `phase08/src/test/java/com/ecotwins/demo/scenario/ScenarioRunControlTest.java`; verify pause, resume, abort, terminal-state protection, and no event execution while paused.
+- [x] T050 [P] [US1] Write `phase08/src/test/java/com/ecotwins/demo/scenario/ScenarioResetTest.java`; verify reset aborts the old run, creates a fresh run for the same scenario, clears presentation state, and preserves old audit events.
+- [x] T051 [P] [US1] Write `phase08/src/test/java/com/ecotwins/demo/scenario/ScenarioValidationTest.java`; reject unsorted events, duplicate event IDs, missing stages, blank IDs, and incompatible configuration.
+- [x] T052 [P] [US1] Write `phase08/src/test/java/com/ecotwins/demo/scenario/ScenarioConcurrencyTest.java`; verify a second start is rejected while a run is `RUNNING` or `PAUSED`, and allowed after completion/abort.
+- [x] T053 [P] [US1] Write `phase08/src/test/java/com/ecotwins/demo/scenario/EndToEndScenarioServiceTest.java`; verify every event is handled in order, stages complete once, and the run ends `COMPLETED` with no duplicate stage entries.
+- [x] T054 [P] [US1] Write `phase08/src/test/java/com/ecotwins/demo/scenario/ScenarioFailureTest.java`; make the fake action port throw at a stage and verify `INCOMPLETE`, a recorded reason, preserved prior stages, and no `COMPLETED` status.
 
 ### Implementation for User Story 1
 
-- [ ] T055 [US1] Create `src/main/java/com/ecotwins/demo/scenario/ScenarioCatalog.java`; expose `List<ScenarioDefinition> all()`, `Optional<ScenarioDefinition> find(String)`, and `ScenarioDefinition require(String)`.
-- [ ] T056 [US1] Create `src/main/java/com/ecotwins/demo/scenario/StandardScenarioCatalog.java` with the five scenarios and event sequences from the assumptions; use only own `ScenarioEvent` values and fixture ID strings.
-- [ ] T057 [US1] Create `src/main/java/com/ecotwins/demo/scenario/ScenarioDefinitionValidator.java`; validate scenario ID/name, nonempty events, sorted unique events, valid stage/type mapping, presence of required stages, and nonblank fixture IDs where a type requires one.
-- [ ] T058 [US1] Create `src/main/java/com/ecotwins/demo/scenario/ScenarioRunService.java` with constructor `(ScenarioRunStore, ScenarioCatalog, IntegrationAuditPort)` and `ScenarioRun start(String scenarioId, LocalDateTime simulatedNow, Instant realNow)`, `ScenarioRun pause(String runId, LocalDateTime simulatedNow, Instant realNow)`, `ScenarioRun resume(String runId, LocalDateTime simulatedNow, Instant realNow)`, `ScenarioRun abort(String runId, String reason, LocalDateTime simulatedNow, Instant realNow)`, `Optional<ScenarioRun> find(String runId)`, and `List<ScenarioRun> all()`.
-- [ ] T059 [US1] Extend `src/main/java/com/ecotwins/demo/scenario/ScenarioRunService.java` with `ScenarioRun step(String runId, ScenarioActionPort port, LocalDateTime simulatedNow, Instant realNow)`; require `RUNNING`, execute exactly one event, mark the stage, advance the index, complete on the final event, and audit the stage.
-- [ ] T060 [US1] Extend `src/main/java/com/ecotwins/demo/scenario/ScenarioRunService.java` with `ScenarioRun reset(String runId, LocalDateTime simulatedNow, Instant realNow)`; abort the old run with reason `RESET`, create a fresh run for the same scenario, and never delete audit history.
-- [ ] T061 [US1] Create `src/main/java/com/ecotwins/demo/scenario/EndToEndScenarioService.java` with constructor `(ScenarioRunService, ScenarioActionPort)` and `ScenarioRun runToCompletion(String scenarioId, LocalDateTime startSimulated, Instant startReal)`; starts a run and calls `step` until terminal, returning the final run.
-- [ ] T062 [US1] Create `src/main/java/com/ecotwins/demo/scenario/ScenarioFacade.java` with constructor `(ScenarioRunService, ScenarioCatalog, EndToEndScenarioService, ScenarioActionPort, IntegrationViewService)`; expose `List<ScenarioDefinition> scenarios()`, `ScenarioRun start(String scenarioId, LocalDateTime simulatedNow, Instant realNow)`, `ScenarioRun step(String runId, LocalDateTime simulatedNow, Instant realNow)`, `ScenarioRun runToCompletion(String scenarioId, LocalDateTime startSimulated, Instant startReal)`, `ScenarioRun pause(String runId, LocalDateTime simulatedNow, Instant realNow)`, `ScenarioRun resume(String runId, LocalDateTime simulatedNow, Instant realNow)`, `ScenarioRun abort(String runId, String reason, LocalDateTime simulatedNow, Instant realNow)`, `ScenarioRun reset(String runId, LocalDateTime simulatedNow, Instant realNow)`, `Optional<ScenarioRun> run(String runId)`, and `IntegratedView view(String runId, LocalDateTime simulatedNow)`.
-- [ ] T063 [US1] Add `src/test/java/com/ecotwins/demo/support/FakeScenarioActionPort.java` recording handled events, stage order, and configurable failures; do not use it in production.
-- [ ] T064 [US1] Create `src/main/java/com/ecotwins/demo/scenario/ScenarioProgress.java` utility; compute completed stages, remaining stages, next stage, and completion percentage from a `ScenarioRun` and `ScenarioDefinition`.
-- [ ] T065 [US1] Add `src/test/java/com/ecotwins/demo/scenario/ScenarioProgressTest.java`; verify progress after each event, remaining stages, and terminal progress.
-- [ ] T066 [US1] Add `src/test/java/com/ecotwins/demo/scenario/ScenarioFacadeTest.java`; verify `scenarios`, `start`, `step`, `runToCompletion`, `pause/resume`, `reset`, and `view` through the public facade.
-- [ ] T067 [US1] Create `src/main/java/com/ecotwins/demo/scenario/ScenarioAvailabilityGuard.java`; reject empty/unknown scenarios, missing stages, and missing prior-phase actions with `ScenarioException` and a clear message.
-- [ ] T068 [US1] Add `src/test/java/com/ecotwins/demo/scenario/ScenarioAvailabilityGuardTest.java`; verify every guard failure is explicit and no run is created after validation failure.
-- [ ] T069 [US1] Update `src/main/java/com/ecotwins/demo/snapshot/IntegrationViewService.java` with a run-aware wrapper that includes run ID, scenario ID, run status, and run warnings in `IntegratedView`.
-- [ ] T070 [US1] Add `src/test/java/com/ecotwins/demo/scenario/ScenarioViewIntegrationTest.java`; verify a run's ID/status/warnings appear in the integrated view and no stage result is invented when a source is empty.
+- [x] T055 [US1] Create `phase08/src/main/java/com/ecotwins/demo/scenario/ScenarioCatalog.java`; expose `List<ScenarioDefinition> all()`, `Optional<ScenarioDefinition> find(String)`, and `ScenarioDefinition require(String)`.
+- [x] T056 [US1] Create `phase08/src/main/java/com/ecotwins/demo/scenario/StandardScenarioCatalog.java` with the five scenarios and event sequences from the assumptions; use only own `ScenarioEvent` values and fixture ID strings.
+- [x] T057 [US1] Create `phase08/src/main/java/com/ecotwins/demo/scenario/ScenarioDefinitionValidator.java`; validate scenario ID/name, nonempty events, sorted unique events, valid stage/type mapping, presence of required stages, and nonblank fixture IDs where a type requires one.
+- [x] T058 [US1] Create `phase08/src/main/java/com/ecotwins/demo/scenario/ScenarioRunService.java` with constructor `(ScenarioRunStore, ScenarioCatalog, IntegrationAuditPort)` and `ScenarioRun start(String scenarioId, LocalDateTime simulatedNow, Instant realNow)`, `ScenarioRun pause(String runId, LocalDateTime simulatedNow, Instant realNow)`, `ScenarioRun resume(String runId, LocalDateTime simulatedNow, Instant realNow)`, `ScenarioRun abort(String runId, String reason, LocalDateTime simulatedNow, Instant realNow)`, `Optional<ScenarioRun> find(String runId)`, and `List<ScenarioRun> all()`.
+- [x] T059 [US1] Extend `phase08/src/main/java/com/ecotwins/demo/scenario/ScenarioRunService.java` with `ScenarioRun step(String runId, ScenarioActionPort port, LocalDateTime simulatedNow, Instant realNow)`; require `RUNNING`, execute exactly one event, mark the stage, advance the index, complete on the final event, and audit the stage.
+- [x] T060 [US1] Extend `phase08/src/main/java/com/ecotwins/demo/scenario/ScenarioRunService.java` with `ScenarioRun reset(String runId, LocalDateTime simulatedNow, Instant realNow)`; abort the old run with reason `RESET`, create a fresh run for the same scenario, and never delete audit history.
+- [x] T061 [US1] Create `phase08/src/main/java/com/ecotwins/demo/scenario/EndToEndScenarioService.java` with constructor `(ScenarioRunService, ScenarioActionPort)` and `ScenarioRun runToCompletion(String scenarioId, LocalDateTime startSimulated, Instant startReal)`; starts a run and calls `step` until terminal, returning the final run.
+- [x] T062 [US1] Create `phase08/src/main/java/com/ecotwins/demo/scenario/ScenarioFacade.java` with constructor `(ScenarioRunService, ScenarioCatalog, EndToEndScenarioService, ScenarioActionPort, IntegrationViewService)`; expose `List<ScenarioDefinition> scenarios()`, `ScenarioRun start(String scenarioId, LocalDateTime simulatedNow, Instant realNow)`, `ScenarioRun step(String runId, LocalDateTime simulatedNow, Instant realNow)`, `ScenarioRun runToCompletion(String scenarioId, LocalDateTime startSimulated, Instant startReal)`, `ScenarioRun pause(String runId, LocalDateTime simulatedNow, Instant realNow)`, `ScenarioRun resume(String runId, LocalDateTime simulatedNow, Instant realNow)`, `ScenarioRun abort(String runId, String reason, LocalDateTime simulatedNow, Instant realNow)`, `ScenarioRun reset(String runId, LocalDateTime simulatedNow, Instant realNow)`, `Optional<ScenarioRun> run(String runId)`, and `IntegratedView view(String runId, LocalDateTime simulatedNow)`.
+- [x] T063 [US1] Add `phase08/src/test/java/com/ecotwins/demo/support/FakeScenarioActionPort.java` recording handled events, stage order, and configurable failures; do not use it in production.
+- [x] T064 [US1] Create `phase08/src/main/java/com/ecotwins/demo/scenario/ScenarioProgress.java` utility; compute completed stages, remaining stages, next stage, and completion percentage from a `ScenarioRun` and `ScenarioDefinition`.
+- [x] T065 [US1] Add `phase08/src/test/java/com/ecotwins/demo/scenario/ScenarioProgressTest.java`; verify progress after each event, remaining stages, and terminal progress.
+- [x] T066 [US1] Add `phase08/src/test/java/com/ecotwins/demo/scenario/ScenarioFacadeTest.java`; verify `scenarios`, `start`, `step`, `runToCompletion`, `pause/resume`, `reset`, and `view` through the public facade.
+- [x] T067 [US1] Create `phase08/src/main/java/com/ecotwins/demo/scenario/ScenarioAvailabilityGuard.java`; reject empty/unknown scenarios, missing stages, and missing prior-phase actions with `ScenarioException` and a clear message.
+- [x] T068 [US1] Add `phase08/src/test/java/com/ecotwins/demo/scenario/ScenarioAvailabilityGuardTest.java`; verify every guard failure is explicit and no run is created after validation failure.
+- [x] T069 [US1] Update `phase08/src/main/java/com/ecotwins/demo/snapshot/IntegrationViewService.java` with a run-aware wrapper that includes run ID, scenario ID, run status, and run warnings in `IntegratedView`.
+- [x] T070 [US1] Add `phase08/src/test/java/com/ecotwins/demo/scenario/ScenarioViewIntegrationTest.java`; verify a run's ID/status/warnings appear in the integrated view and no stage result is invented when a source is empty.
 
 **Checkpoint**: US1 works independently — a scenario runs through ordered stages, can pause/resume/reset, and reports complete/incomplete honestly.
 
@@ -205,32 +205,32 @@
 
 ### Tests for User Story 2
 
-- [ ] T071 [P] [US2] Write `src/test/java/com/ecotwins/demo/view/TrafficViewBuilderTest.java`; verify segment values, totals, weighted speed, congestion labels, blocked/stale flags, and simulation label.
-- [ ] T072 [P] [US2] Write `src/test/java/com/ecotwins/demo/view/EmissionViewBuilderTest.java`; verify class totals, segment totals, units, idle duration, estimate label, and total consistency.
-- [ ] T073 [P] [US2] Write `src/test/java/com/ecotwins/demo/view/ForecastViewBuilderTest.java`; verify horizon, confidence, segments, status, and simulation label.
-- [ ] T074 [P] [US2] Write `src/test/java/com/ecotwins/demo/view/PredictedEventSeparationTest.java`; verify Predicted Events appear only as forecast events, never as Active Emergencies or rescue cases.
-- [ ] T075 [P] [US2] Write `src/test/java/com/ecotwins/demo/view/ControlViewBuilderTest.java`; verify Proposal lifecycle, baseline comparison values, command verification status, and no source mutation.
-- [ ] T076 [P] [US2] Write `src/test/java/com/ecotwins/demo/view/TrafficAvailabilityTest.java`; verify stale, invalid, unavailable, and failed inputs are labelled and not replaced by last-known current values.
-- [ ] T077 [P] [US2] Write `src/test/java/com/ecotwins/demo/integration/TwinViewAdapterTest.java`; verify Phase 04 traffic/emission values map field-by-field and missing state yields unavailable.
-- [ ] T078 [P] [US2] Write `src/test/java/com/ecotwins/demo/integration/ForecastControlViewAdapterTest.java`; verify Phase 05 forecast, Predicted Event, Proposal, command, and comparison values map without changing them.
+- [x] T071 [P] [US2] Write `phase08/src/test/java/com/ecotwins/demo/view/TrafficViewBuilderTest.java`; verify segment values, totals, weighted speed, congestion labels, blocked/stale flags, and simulation label.
+- [x] T072 [P] [US2] Write `phase08/src/test/java/com/ecotwins/demo/view/EmissionViewBuilderTest.java`; verify class totals, segment totals, units, idle duration, estimate label, and total consistency.
+- [x] T073 [P] [US2] Write `phase08/src/test/java/com/ecotwins/demo/view/ForecastViewBuilderTest.java`; verify horizon, confidence, segments, status, and simulation label.
+- [x] T074 [P] [US2] Write `phase08/src/test/java/com/ecotwins/demo/view/PredictedEventSeparationTest.java`; verify Predicted Events appear only as forecast events, never as Active Emergencies or rescue cases.
+- [x] T075 [P] [US2] Write `phase08/src/test/java/com/ecotwins/demo/view/ControlViewBuilderTest.java`; verify Proposal lifecycle, baseline comparison values, command verification status, and no source mutation.
+- [x] T076 [P] [US2] Write `phase08/src/test/java/com/ecotwins/demo/view/TrafficAvailabilityTest.java`; verify stale, invalid, unavailable, and failed inputs are labelled and not replaced by last-known current values.
+- [ ] T077 [P] [US2] Write `phase08/src/test/java/com/ecotwins/demo/integration/TwinViewAdapterTest.java`; verify Phase 04 traffic/emission values map field-by-field and missing state yields unavailable.  <!-- BLOCKED: Phase 04 com.ecotwins.twin.TwinFacade not implemented in this repository -->
+- [ ] T078 [P] [US2] Write `phase08/src/test/java/com/ecotwins/demo/integration/ForecastControlViewAdapterTest.java`; verify Phase 05 forecast, Predicted Event, Proposal, command, and comparison values map without changing them.  <!-- BLOCKED: Phase 05 com.ecotwins.forecast.ForecastFacade / com.ecotwins.control.TrafficControlFacade not implemented -->
 
 ### Implementation for User Story 2
 
-- [ ] T079 [US2] Create `src/main/java/com/ecotwins/demo/view/AvailabilityMapper.java`; map prior-source availability/staleness to `DataAvailability` and produce a nonblank reason when unavailable.
-- [ ] T080 [US2] Create `src/main/java/com/ecotwins/demo/view/TrafficViewBuilder.java`; build `TrafficView` from own segment/traffic values with deterministic segment order and no computation beyond display aggregation.
-- [ ] T081 [US2] Create `src/main/java/com/ecotwins/demo/view/EmissionViewBuilder.java`; build `EmissionView` with per-class and per-segment totals, units, and `ESTIMATE_LABEL`.
-- [ ] T082 [US2] Create `src/main/java/com/ecotwins/demo/view/ForecastViewBuilder.java`; build `ForecastView` and a separate immutable `List<PredictedEventView>` with deterministic ordering by segment ID and onset.
-- [ ] T083 [US2] Create `src/main/java/com/ecotwins/demo/view/ControlViewBuilder.java`; build Proposal/command views, preserve baseline/proposed metric maps, and mark rejected commands without changing signal state.
-- [ ] T084 [US2] Create `src/main/java/com/ecotwins/demo/integration/TwinViewAdapter.java` implementing `TwinViewSource` via `TwinFacade`; map traffic and emission snapshots to view records and divide only for display totals.
-- [ ] T085 [US2] Create `src/main/java/com/ecotwins/demo/integration/ForecastViewAdapter.java` implementing `ForecastViewSource` via `ForecastFacade`; map forecasts and active Predicted Events without creating emergencies.
-- [ ] T086 [US2] Create `src/main/java/com/ecotwins/demo/integration/ControlViewAdapter.java` implementing `ControlViewSource` via `TrafficControlFacade`; map Proposals and commands, including baseline comparison maps.
-- [ ] T087 [US2] Create `src/main/java/com/ecotwins/demo/view/TrafficDashboardService.java`; assemble traffic, emissions, forecast, Predicted Events, Proposals, and commands into a single section result with source failure isolation.
-- [ ] T088 [US2] Update `src/main/java/com/ecotwins/demo/snapshot/IntegrationViewService.java` to populate `traffic`, `emissions`, `forecast`, `predictedEvents`, `proposals`, and `commands` from `TrafficDashboardService`.
-- [ ] T089 [US2] Extend `src/main/java/com/ecotwins/demo/source/InMemoryTwinViewSource.java` with helpers to set stale/available/emission data for scene tests.
-- [ ] T090 [US2] Extend `src/main/java/com/ecotwins/demo/source/InMemoryForecastViewSource.java` and `InMemoryControlViewSource.java` with helpers for horizon/confidence, multiple Predicted Events, multiple Proposals, and rejected commands.
-- [ ] T091 [US2] Add `src/test/java/com/ecotwins/demo/view/TrafficDashboardServiceTest.java`; verify section assembly, source failure isolation, deterministic ordering, and no cross-section mutation.
-- [ ] T092 [US2] Add `src/test/java/com/ecotwins/demo/integration/ControlViewAdapterTest.java`; verify a rejected command displays rejection and signal state unchanged through the public control view.
-- [ ] T093 [US2] Add `src/test/java/com/ecotwins/demo/view/TrafficViewIsolationTest.java`; assert traffic/forecast builders do not import or create emergency/rescue/report types.
+- [x] T079 [US2] Create `phase08/src/main/java/com/ecotwins/demo/view/AvailabilityMapper.java`; map prior-source availability/staleness to `DataAvailability` and produce a nonblank reason when unavailable.
+- [x] T080 [US2] Create `phase08/src/main/java/com/ecotwins/demo/view/TrafficViewBuilder.java`; build `TrafficView` from own segment/traffic values with deterministic segment order and no computation beyond display aggregation.
+- [x] T081 [US2] Create `phase08/src/main/java/com/ecotwins/demo/view/EmissionViewBuilder.java`; build `EmissionView` with per-class and per-segment totals, units, and `ESTIMATE_LABEL`.
+- [x] T082 [US2] Create `phase08/src/main/java/com/ecotwins/demo/view/ForecastViewBuilder.java`; build `ForecastView` and a separate immutable `List<PredictedEventView>` with deterministic ordering by segment ID and onset.
+- [x] T083 [US2] Create `phase08/src/main/java/com/ecotwins/demo/view/ControlViewBuilder.java`; build Proposal/command views, preserve baseline/proposed metric maps, and mark rejected commands without changing signal state.
+- [ ] T084 [US2] Create `phase08/src/main/java/com/ecotwins/demo/integration/TwinViewAdapter.java` implementing `TwinViewSource` via `TwinFacade`; map traffic and emission snapshots to view records and divide only for display totals.  <!-- BLOCKED: Phase 04 com.ecotwins.twin.TwinFacade not implemented; core TwinViewSource + in-memory source provided -->
+- [ ] T085 [US2] Create `phase08/src/main/java/com/ecotwins/demo/integration/ForecastViewAdapter.java` implementing `ForecastViewSource` via `ForecastFacade`; map forecasts and active Predicted Events without creating emergencies.  <!-- BLOCKED: Phase 05 com.ecotwins.forecast.ForecastFacade not implemented; core ForecastViewSource provided -->
+- [ ] T086 [US2] Create `phase08/src/main/java/com/ecotwins/demo/integration/ControlViewAdapter.java` implementing `ControlViewSource` via `TrafficControlFacade`; map Proposals and commands, including baseline comparison maps.  <!-- BLOCKED: Phase 05 com.ecotwins.control.TrafficControlFacade not implemented; core ControlViewSource + ControlViewBuilder provided -->
+- [x] T087 [US2] Create `phase08/src/main/java/com/ecotwins/demo/view/TrafficDashboardService.java`; assemble traffic, emissions, forecast, Predicted Events, Proposals, and commands into a single section result with source failure isolation.
+- [x] T088 [US2] Update `phase08/src/main/java/com/ecotwins/demo/snapshot/IntegrationViewService.java` to populate `traffic`, `emissions`, `forecast`, `predictedEvents`, `proposals`, and `commands` from `TrafficDashboardService`.
+- [x] T089 [US2] Extend `phase08/src/main/java/com/ecotwins/demo/source/InMemoryTwinViewSource.java` with helpers to set stale/available/emission data for scene tests.
+- [x] T090 [US2] Extend `phase08/src/main/java/com/ecotwins/demo/source/InMemoryForecastViewSource.java` and `InMemoryControlViewSource.java` with helpers for horizon/confidence, multiple Predicted Events, multiple Proposals, and rejected commands.
+- [x] T091 [US2] Add `phase08/src/test/java/com/ecotwins/demo/view/TrafficDashboardServiceTest.java`; verify section assembly, source failure isolation, deterministic ordering, and no cross-section mutation.
+- [x] T092 [US2] Add `phase08/src/test/java/com/ecotwins/demo/integration/ControlViewAdapterTest.java`; verify a rejected command displays rejection and signal state unchanged through the public control view.
+- [x] T093 [US2] Add `phase08/src/test/java/com/ecotwins/demo/view/TrafficViewIsolationTest.java`; assert traffic/forecast builders do not import or create emergency/rescue/report types.
 
 **Checkpoint**: US2 works independently — traffic, emissions, forecasts, Predicted Events, Proposals, and command results are visible with honest labels and availability.
 
@@ -244,29 +244,29 @@
 
 ### Tests for User Story 3
 
-- [ ] T094 [P] [US3] Write `src/test/java/com/ecotwins/demo/view/EmergencyViewBuilderTest.java`; verify report and Active Emergency values, severity, state, timestamps, and no description/payload fields.
-- [ ] T095 [P] [US3] Write `src/test/java/com/ecotwins/demo/view/UrgencyOrderViewTest.java`; verify rank order, ordering values, eligibility reasons, and deterministic tie display.
-- [ ] T096 [P] [US3] Write `src/test/java/com/ecotwins/demo/view/RescueRouteViewTest.java`; verify current route, route segments, predicted time, ETA, version, and superseded route IDs.
-- [ ] T097 [P] [US3] Write `src/test/java/com/ecotwins/demo/view/RescueTimeViewTest.java`; verify no final Rescue Time before arrival and exactly one value after arrival.
-- [ ] T098 [P] [US3] Write `src/test/java/com/ecotwins/demo/view/UnreachableViewTest.java`; verify unreachable emergencies remain active, show no route/arrival/Rescue Time, and do not fabricate values.
-- [ ] T099 [P] [US3] Write `src/test/java/com/ecotwins/demo/view/SensitiveEmergencyViewTest.java`; verify no plaintext incident description, protected payload, key, or credential can enter an emergency view or JSON output.
-- [ ] T100 [P] [US3] Write `src/test/java/com/ecotwins/demo/integration/EmergencyRescueViewAdapterTest.java`; verify Phase 06/07 values map without changing report state, urgency order, routes, Rescue Time, or resolution.
+- [x] T094 [P] [US3] Write `phase08/src/test/java/com/ecotwins/demo/view/EmergencyViewBuilderTest.java`; verify report and Active Emergency values, severity, state, timestamps, and no description/payload fields.
+- [x] T095 [P] [US3] Write `phase08/src/test/java/com/ecotwins/demo/view/UrgencyOrderViewTest.java`; verify rank order, ordering values, eligibility reasons, and deterministic tie display.
+- [x] T096 [P] [US3] Write `phase08/src/test/java/com/ecotwins/demo/view/RescueRouteViewTest.java`; verify current route, route segments, predicted time, ETA, version, and superseded route IDs.
+- [x] T097 [P] [US3] Write `phase08/src/test/java/com/ecotwins/demo/view/RescueTimeViewTest.java`; verify no final Rescue Time before arrival and exactly one value after arrival.
+- [x] T098 [P] [US3] Write `phase08/src/test/java/com/ecotwins/demo/view/UnreachableViewTest.java`; verify unreachable emergencies remain active, show no route/arrival/Rescue Time, and do not fabricate values.
+- [x] T099 [P] [US3] Write `phase08/src/test/java/com/ecotwins/demo/view/SensitiveEmergencyViewTest.java`; verify no plaintext incident description, protected payload, key, or credential can enter an emergency view or JSON output.
+- [ ] T100 [P] [US3] Write `phase08/src/test/java/com/ecotwins/demo/integration/EmergencyRescueViewAdapterTest.java`; verify Phase 06/07 values map without changing report state, urgency order, routes, Rescue Time, or resolution.  <!-- BLOCKED: Phase 06/07 com.ecotwins.emergency / com.ecotwins.rescue not implemented -->
 
 ### Implementation for User Story 3
 
-- [ ] T101 [US3] Create `src/main/java/com/ecotwins/demo/view/EmergencyViewBuilder.java`; build report and Active Emergency views without descriptions and with deterministic ordering by acceptance time then ID.
-- [ ] T102 [US3] Create `src/main/java/com/ecotwins/demo/view/UrgencyOrderViewBuilder.java`; build `UrgencyOrderView` from entries, preserve rank/eligibility, and mark empty/unavailable explicitly.
-- [ ] T103 [US3] Create `src/main/java/com/ecotwins/demo/view/RescueViewBuilder.java`; build rescue case views including route history, unreachable state, rescue progress, Rescue Time, and resolution.
-- [ ] T104 [US3] Create `src/main/java/com/ecotwins/demo/view/RescueTimePresenter.java`; expose Rescue Time only when the rescue case is arrived/resolved and preserve the source duration exactly.
-- [ ] T105 [US3] Create `src/main/java/com/ecotwins/demo/view/UnreachablePresenter.java`; ensure an unreachable case shows no current route, ETA, arrival, or Rescue Time and retains the failure reason.
-- [ ] T106 [US3] Create `src/main/java/com/ecotwins/demo/integration/EmergencyViewAdapter.java` implementing `EmergencyViewSource` via `EmergencyFacade` plus the public `ReportStore.all()` read model; map IDs/state only, never report payloads.
-- [ ] T107 [US3] Create `src/main/java/com/ecotwins/demo/integration/RescueViewAdapter.java` implementing `RescueViewSource` via `RescueCoordinator`; map urgency order, rescue cases, route history, and resolution without changing state.
-- [ ] T108 [US3] Create `src/main/java/com/ecotwins/demo/view/EmergencyDashboardService.java`; assemble reports, active emergencies, urgency order, and rescue cases with source failure isolation and redaction.
-- [ ] T109 [US3] Update `src/main/java/com/ecotwins/demo/snapshot/IntegrationViewService.java` to populate `reports`, `activeEmergencies`, `urgencyOrder`, and `rescueCases` from `EmergencyDashboardService`.
-- [ ] T110 [US3] Extend `src/main/java/com/ecotwins/demo/source/InMemoryEmergencyViewSource.java` and `InMemoryRescueViewSource.java` with helpers for multiple emergencies, unreachable cases, resolved cases, and empty orders.
-- [ ] T111 [US3] Add `src/test/java/com/ecotwins/demo/view/EmergencyDashboardServiceTest.java`; verify assembly, source failure isolation, redaction, and deterministic ordering.
-- [ ] T112 [US3] Add `src/test/java/com/ecotwins/demo/integration/RescueViewAdapterTest.java`; verify Phase 07 rescue state and route history map exactly, including `UNREACHABLE` and `RESOLVED`.
-- [ ] T113 [US3] Add `src/test/java/com/ecotwins/demo/view/EmergencyViewIsolationTest.java`; assert emergency/rescue builders do not import or create forecast/control/cryptography types.
+- [x] T101 [US3] Create `phase08/src/main/java/com/ecotwins/demo/view/EmergencyViewBuilder.java`; build report and Active Emergency views without descriptions and with deterministic ordering by acceptance time then ID.
+- [x] T102 [US3] Create `phase08/src/main/java/com/ecotwins/demo/view/UrgencyOrderViewBuilder.java`; build `UrgencyOrderView` from entries, preserve rank/eligibility, and mark empty/unavailable explicitly.
+- [x] T103 [US3] Create `phase08/src/main/java/com/ecotwins/demo/view/RescueViewBuilder.java`; build rescue case views including route history, unreachable state, rescue progress, Rescue Time, and resolution.
+- [x] T104 [US3] Create `phase08/src/main/java/com/ecotwins/demo/view/RescueTimePresenter.java`; expose Rescue Time only when the rescue case is arrived/resolved and preserve the source duration exactly.
+- [x] T105 [US3] Create `phase08/src/main/java/com/ecotwins/demo/view/UnreachablePresenter.java`; ensure an unreachable case shows no current route, ETA, arrival, or Rescue Time and retains the failure reason.
+- [ ] T106 [US3] Create `phase08/src/main/java/com/ecotwins/demo/integration/EmergencyViewAdapter.java` implementing `EmergencyViewSource` via `EmergencyFacade` plus the public `ReportStore.all()` read model; map IDs/state only, never report payloads.  <!-- BLOCKED: Phase 06 com.ecotwins.emergency.EmergencyFacade + ReportStore not implemented; core EmergencyViewSource provided -->
+- [ ] T107 [US3] Create `phase08/src/main/java/com/ecotwins/demo/integration/RescueViewAdapter.java` implementing `RescueViewSource` via `RescueCoordinator`; map urgency order, rescue cases, route history, and resolution without changing state.  <!-- BLOCKED: Phase 07 com.ecotwins.rescue.RescueCoordinator not implemented; core RescueViewSource provided -->
+- [x] T108 [US3] Create `phase08/src/main/java/com/ecotwins/demo/view/EmergencyDashboardService.java`; assemble reports, active emergencies, urgency order, and rescue cases with source failure isolation and redaction.
+- [x] T109 [US3] Update `phase08/src/main/java/com/ecotwins/demo/snapshot/IntegrationViewService.java` to populate `reports`, `activeEmergencies`, `urgencyOrder`, and `rescueCases` from `EmergencyDashboardService`.
+- [x] T110 [US3] Extend `phase08/src/main/java/com/ecotwins/demo/source/InMemoryEmergencyViewSource.java` and `InMemoryRescueViewSource.java` with helpers for multiple emergencies, unreachable cases, resolved cases, and empty orders.
+- [x] T111 [US3] Add `phase08/src/test/java/com/ecotwins/demo/view/EmergencyDashboardServiceTest.java`; verify assembly, source failure isolation, redaction, and deterministic ordering.
+- [ ] T112 [US3] Add `phase08/src/test/java/com/ecotwins/demo/integration/RescueViewAdapterTest.java`; verify Phase 07 rescue state and route history map exactly, including `UNREACHABLE` and `RESOLVED`.  <!-- BLOCKED: Phase 07 rescue not implemented; rescue views tested via Phase-08 fixtures (RescueRouteViewTest/RescueTimeViewTest/UnreachableViewTest) -->
+- [x] T113 [US3] Add `phase08/src/test/java/com/ecotwins/demo/view/EmergencyViewIsolationTest.java`; assert emergency/rescue builders do not import or create forecast/control/cryptography types.
 
 **Checkpoint**: US3 works independently — emergency and rescue results are visible, trustworthy, and protected.
 
@@ -280,29 +280,29 @@
 
 ### Tests for User Story 4
 
-- [ ] T114 [P] [US4] Write `src/test/java/com/ecotwins/demo/evaluation/EvaluationMetricCalculatorTest.java`; verify higher/lower directions, positive/negative delta, exact epsilon boundary, regression, no improvement, and unavailable input.
-- [ ] T115 [P] [US4] Write `src/test/java/com/ecotwins/demo/evaluation/BaselineComparisonTest.java`; verify a real improvement, no improvement, and regression are classified correctly for each metric direction.
-- [ ] T116 [P] [US4] Write `src/test/java/com/ecotwins/demo/evaluation/MissingMetricTest.java`; verify absent baseline or scenario values become `UNAVAILABLE` with a reason and are never zero-filled.
-- [ ] T117 [P] [US4] Write `src/test/java/com/ecotwins/demo/evaluation/EvaluationReproducibilityTest.java`; evaluate the same fixture twice and verify identical metric values, deltas, and conclusion within documented rounding.
-- [ ] T118 [P] [US4] Write `src/test/java/com/ecotwins/demo/evaluation/EmergencyMetricsTest.java`; verify Rescue Time and resolved-emergency metrics are included when available and absent honestly when not.
-- [ ] T119 [P] [US4] Write `src/test/java/com/ecotwins/demo/evaluation/EvaluationReportCompletenessTest.java`; verify scenario ID, baseline ID, time range, assumptions, methods, units, simulation label, and conclusion are present.
+- [x] T114 [P] [US4] Write `phase08/src/test/java/com/ecotwins/demo/evaluation/EvaluationMetricCalculatorTest.java`; verify higher/lower directions, positive/negative delta, exact epsilon boundary, regression, no improvement, and unavailable input.
+- [x] T115 [P] [US4] Write `phase08/src/test/java/com/ecotwins/demo/evaluation/BaselineComparisonTest.java`; verify a real improvement, no improvement, and regression are classified correctly for each metric direction.
+- [x] T116 [P] [US4] Write `phase08/src/test/java/com/ecotwins/demo/evaluation/MissingMetricTest.java`; verify absent baseline or scenario values become `UNAVAILABLE` with a reason and are never zero-filled.
+- [x] T117 [P] [US4] Write `phase08/src/test/java/com/ecotwins/demo/evaluation/EvaluationReproducibilityTest.java`; evaluate the same fixture twice and verify identical metric values, deltas, and conclusion within documented rounding.
+- [x] T118 [P] [US4] Write `phase08/src/test/java/com/ecotwins/demo/evaluation/EmergencyMetricsTest.java`; verify Rescue Time and resolved-emergency metrics are included when available and absent honestly when not.
+- [x] T119 [P] [US4] Write `phase08/src/test/java/com/ecotwins/demo/evaluation/EvaluationReportCompletenessTest.java`; verify scenario ID, baseline ID, time range, assumptions, methods, units, simulation label, and conclusion are present.
 
 ### Implementation for User Story 4
 
-- [ ] T120 [US4] Create `src/main/java/com/ecotwins/demo/evaluation/EvaluationMetricCalculator.java`; `MetricComparison compare(EvaluationMetricValue baseline, EvaluationMetricValue scenario, double epsilon)` with the exact direction rules and `UNAVAILABLE` handling.
-- [ ] T121 [US4] Create `src/main/java/com/ecotwins/demo/evaluation/BaselineComparisonBuilder.java`; build comparisons for the union of metric keys, preserve original display metadata, and compute overall `EvaluationConclusion`.
-- [ ] T122 [US4] Create `src/main/java/com/ecotwins/demo/evaluation/EvaluationService.java` with constructor `(EvaluationReportStore, ScenarioCatalog, IntegrationAuditPort)` and `evaluate(ScenarioRun, LocalDateTime from, LocalDateTime to, BaselineMetricSource, ScenarioMetricSource, LocalDateTime simulatedNow, Instant realNow)`.
-- [ ] T123 [US4] Extend `src/main/java/com/ecotwins/demo/evaluation/EvaluationService.java` to validate time range/duration, allow only completed/incomplete runs, use scenario assumptions, label results simulated, never invent metrics, and store the report.
-- [ ] T124 [US4] Create `src/main/java/com/ecotwins/demo/evaluation/EvaluationReportBuilder.java`; produce `EvaluationReport` with deterministic metric order, report ID, baseline ID, calculation method version, warnings, and `simulationBased=true`.
-- [ ] T125 [US4] Create `src/main/java/com/ecotwins/demo/evaluation/EvaluationReportJsonCodec.java`; use Jackson with `JavaTimeModule`, encode/decode reports, and reject malformed input with `EvaluationException`.
-- [ ] T126 [US4] Create `src/main/java/com/ecotwins/demo/evaluation/EvaluationFacade.java`; expose `evaluate`, `report`, `reports`, and `reportJson`, delegating to service/store/codec.
-- [ ] T127 [US4] Create `src/main/java/com/ecotwins/demo/integration/PriorPhaseBaselineMetricAdapter.java`; map available Phase 05 baseline comparison metrics to `EvaluationMetricValue` and return `Optional.empty()` when no supported baseline exists; never fabricate baseline data.
-- [ ] T128 [US4] Create `src/main/java/com/ecotwins/demo/integration/PriorPhaseScenarioMetricAdapter.java`; derive scenario metrics from traffic, emissions, control, and rescue views where available and omit unsupported metrics.
-- [ ] T129 [US4] Update `src/main/java/com/ecotwins/demo/scenario/ScenarioActionPort.java` and `src/main/java/com/ecotwins/demo/scenario/ScenarioRunService.java` so an `EVALUATE` event can invoke a supplied evaluation callback and record an explicit unavailable result when evaluation cannot run; do not hard-code prior-phase calls in the core scenario service.
-- [ ] T130 [US4] Extend `src/main/java/com/ecotwins/demo/evaluation/InMemoryEvaluationReportStore.java` with deterministic sequence-based report IDs for tests, while production IDs use the rule in the assumptions.
-- [ ] T131 [US4] Add `src/test/java/com/ecotwins/demo/evaluation/EvaluationServiceTest.java`; verify completed/incomplete handling, report storage, time-range validation, and audit emission.
-- [ ] T132 [US4] Add `src/test/java/com/ecotwins/demo/evaluation/EvaluationFacadeTest.java`; verify evaluate/report/reportJson through the public facade and no mutation of source data.
-- [ ] T133 [US4] Add `src/test/java/com/ecotwins/demo/evaluation/EvaluationViewIntegrationTest.java`; verify the integrated view exposes the latest evaluation availability/status without changing metric values.
+- [x] T120 [US4] Create `phase08/src/main/java/com/ecotwins/demo/evaluation/EvaluationMetricCalculator.java`; `MetricComparison compare(EvaluationMetricValue baseline, EvaluationMetricValue scenario, double epsilon)` with the exact direction rules and `UNAVAILABLE` handling.
+- [x] T121 [US4] Create `phase08/src/main/java/com/ecotwins/demo/evaluation/BaselineComparisonBuilder.java`; build comparisons for the union of metric keys, preserve original display metadata, and compute overall `EvaluationConclusion`.
+- [x] T122 [US4] Create `phase08/src/main/java/com/ecotwins/demo/evaluation/EvaluationService.java` with constructor `(EvaluationReportStore, ScenarioCatalog, IntegrationAuditPort)` and `evaluate(ScenarioRun, LocalDateTime from, LocalDateTime to, BaselineMetricSource, ScenarioMetricSource, LocalDateTime simulatedNow, Instant realNow)`.
+- [x] T123 [US4] Extend `phase08/src/main/java/com/ecotwins/demo/evaluation/EvaluationService.java` to validate time range/duration, allow only completed/incomplete runs, use scenario assumptions, label results simulated, never invent metrics, and store the report.
+- [x] T124 [US4] Create `phase08/src/main/java/com/ecotwins/demo/evaluation/EvaluationReportBuilder.java`; produce `EvaluationReport` with deterministic metric order, report ID, baseline ID, calculation method version, warnings, and `simulationBased=true`.
+- [x] T125 [US4] Create `phase08/src/main/java/com/ecotwins/demo/evaluation/EvaluationReportJsonCodec.java`; use Jackson with `JavaTimeModule`, encode/decode reports, and reject malformed input with `EvaluationException`.
+- [x] T126 [US4] Create `phase08/src/main/java/com/ecotwins/demo/evaluation/EvaluationFacade.java`; expose `evaluate`, `report`, `reports`, and `reportJson`, delegating to service/store/codec.
+- [ ] T127 [US4] Create `phase08/src/main/java/com/ecotwins/demo/integration/PriorPhaseBaselineMetricAdapter.java`; map available Phase 05 baseline comparison metrics to `EvaluationMetricValue` and return `Optional.empty()` when no supported baseline exists; never fabricate baseline data.  <!-- BLOCKED: Phase 05 TrafficControlFacade baseline comparisons not implemented; no baseline fabricated -->
+- [x] T128 [US4] Create `phase08/src/main/java/com/ecotwins/demo/integration/PriorPhaseScenarioMetricAdapter.java`; derive scenario metrics from traffic, emissions, control, and rescue views where available and omit unsupported metrics.
+- [x] T129 [US4] Update `phase08/src/main/java/com/ecotwins/demo/scenario/ScenarioActionPort.java` and `phase08/src/main/java/com/ecotwins/demo/scenario/ScenarioRunService.java` so an `EVALUATE` event can invoke a supplied evaluation callback and record an explicit unavailable result when evaluation cannot run; do not hard-code prior-phase calls in the core scenario service.
+- [x] T130 [US4] Extend `phase08/src/main/java/com/ecotwins/demo/evaluation/InMemoryEvaluationReportStore.java` with deterministic sequence-based report IDs for tests, while production IDs use the rule in the assumptions.
+- [x] T131 [US4] Add `phase08/src/test/java/com/ecotwins/demo/evaluation/EvaluationServiceTest.java`; verify completed/incomplete handling, report storage, time-range validation, and audit emission.
+- [x] T132 [US4] Add `phase08/src/test/java/com/ecotwins/demo/evaluation/EvaluationFacadeTest.java`; verify evaluate/report/reportJson through the public facade and no mutation of source data.
+- [x] T133 [US4] Add `phase08/src/test/java/com/ecotwins/demo/evaluation/EvaluationViewIntegrationTest.java`; verify the integrated view exposes the latest evaluation availability/status without changing metric values.
 
 **Checkpoint**: US4 works independently — evaluation is reproducible, baseline-aware, honest, and complete.
 
@@ -316,26 +316,26 @@
 
 ### Tests for User Story 5
 
-- [ ] T134 [P] [US5] Write `src/test/java/com/ecotwins/demo/view/SecurityViewBuilderTest.java`; verify event ordering, outcome mapping, counts by type, rejected count, and availability.
-- [ ] T135 [P] [US5] Write `src/test/java/com/ecotwins/demo/view/SecurityRejectionVisibilityTest.java`; verify unregistered, altered, replayed, expired, unauthorized, and wrong-signature decisions/commands show rejection and a reason.
-- [ ] T136 [P] [US5] Write `src/test/java/com/ecotwins/demo/view/CommandRejectionStateTest.java`; verify a rejected command never displays an applied success and the signal state is reported unchanged.
-- [ ] T137 [P] [US5] Write `src/test/java/com/ecotwins/demo/security/SecurityRedactionTest.java`; verify every forbidden secret/payload/signature field is absent from `SecurityStatusView` and JSON output.
-- [ ] T138 [P] [US5] Write `src/test/java/com/ecotwins/demo/view/AuthenticityNotIncidentProofTest.java`; verify an authentic report is not presented as proof that the incident occurred.
-- [ ] T139 [P] [US5] Write `src/test/java/com/ecotwins/demo/integration/SecurityEventAdapterTest.java`; verify Phase 02/05/06/07 audit records map to security event types without changing pass/reject outcomes.
+- [x] T134 [P] [US5] Write `phase08/src/test/java/com/ecotwins/demo/view/SecurityViewBuilderTest.java`; verify event ordering, outcome mapping, counts by type, rejected count, and availability.
+- [x] T135 [P] [US5] Write `phase08/src/test/java/com/ecotwins/demo/view/SecurityRejectionVisibilityTest.java`; verify unregistered, altered, replayed, expired, unauthorized, and wrong-signature decisions/commands show rejection and a reason.
+- [x] T136 [P] [US5] Write `phase08/src/test/java/com/ecotwins/demo/view/CommandRejectionStateTest.java`; verify a rejected command never displays an applied success and the signal state is reported unchanged.
+- [x] T137 [P] [US5] Write `phase08/src/test/java/com/ecotwins/demo/security/SecurityRedactionTest.java`; verify every forbidden secret/payload/signature field is absent from `SecurityStatusView` and JSON output.
+- [x] T138 [P] [US5] Write `phase08/src/test/java/com/ecotwins/demo/view/AuthenticityNotIncidentProofTest.java`; verify an authentic report is not presented as proof that the incident occurred.
+- [ ] T139 [P] [US5] Write `phase08/src/test/java/com/ecotwins/demo/integration/SecurityEventAdapterTest.java`; verify Phase 02/05/06/07 audit records map to security event types without changing pass/reject outcomes.  <!-- PARTIAL: Phase 02 audit mapping implemented + tested (Phase02SecurityEventAdapterTest); Phase 05/06/07 portions blocked -->
 
 ### Implementation for User Story 5
 
-- [ ] T140 [US5] Create `src/main/java/com/ecotwins/demo/view/SecurityViewBuilder.java`; build `SecurityStatusView` from security events, sort by real time/event ID, and mark empty/unavailable explicitly.
-- [ ] T141 [US5] Create `src/main/java/com/ecotwins/demo/view/SecurityStatusSummaryBuilder.java`; compute counts by `SecurityEventType`, rejected count, redacted count, and a short honest status summary.
-- [ ] T142 [US5] Create `src/main/java/com/ecotwins/demo/integration/Phase02SecurityEventAdapter.java`; map Phase 02 `AuditRecord` values to `SecurityEventView` and apply `SensitiveFieldGuard` to every reason/detail.
-- [ ] T143 [US5] Create `src/main/java/com/ecotwins/demo/integration/Phase05SecurityEventAdapter.java`; map Phase 05 `ControlAuditEvent` values, including decision/command verification, to security events.
-- [ ] T144 [US5] Create `src/main/java/com/ecotwins/demo/integration/Phase06SecurityEventAdapter.java` and `Phase07SecurityEventAdapter.java`; map emergency/rescue audit events that represent verification or rejection, not domain outcomes alone.
-- [ ] T145 [US5] Create `src/main/java/com/ecotwins/demo/integration/CompositeSecurityViewSource.java`; combine adapters, sort deterministically, and isolate a failing adapter without hiding successful results.
-- [ ] T146 [US5] Create `src/main/java/com/ecotwins/demo/security/SecurityDashboardService.java`; assemble security events, apply redaction, and return `SecurityStatusView` with source failure handling.
-- [ ] T147 [US5] Update `src/main/java/com/ecotwins/demo/snapshot/IntegrationViewService.java` to populate the `security` section from `SecurityDashboardService`.
-- [ ] T148 [US5] Create `src/main/java/com/ecotwins/demo/security/SecurityEventSanitizer.java`; normalize reason text, remove forbidden values, and guarantee no signature/key/ciphertext bytes reach a view.
-- [ ] T149 [US5] Add `src/test/java/com/ecotwins/demo/security/SecurityDashboardServiceTest.java`; verify assembly, redaction, failure isolation, and summary counts.
-- [ ] T150 [US5] Add `src/test/java/com/ecotwins/demo/security/SecurityViewIsolationTest.java`; assert security views do not import or create emergency/rescue/forecast domain state.
+- [x] T140 [US5] Create `phase08/src/main/java/com/ecotwins/demo/view/SecurityViewBuilder.java`; build `SecurityStatusView` from security events, sort by real time/event ID, and mark empty/unavailable explicitly.
+- [x] T141 [US5] Create `phase08/src/main/java/com/ecotwins/demo/view/SecurityStatusSummaryBuilder.java`; compute counts by `SecurityEventType`, rejected count, redacted count, and a short honest status summary.
+- [x] T142 [US5] Create `phase08/src/main/java/com/ecotwins/demo/integration/Phase02SecurityEventAdapter.java`; map Phase 02 `AuditRecord` values to `SecurityEventView` and apply `SensitiveFieldGuard` to every reason/detail.
+- [ ] T143 [US5] Create `phase08/src/main/java/com/ecotwins/demo/integration/Phase05SecurityEventAdapter.java`; map Phase 05 `ControlAuditEvent` values, including decision/command verification, to security events.  <!-- BLOCKED: Phase 05 com.ecotwins.control.ControlAuditEvent not implemented -->
+- [ ] T144 [US5] Create `phase08/src/main/java/com/ecotwins/demo/integration/Phase06SecurityEventAdapter.java` and `Phase07SecurityEventAdapter.java`; map emergency/rescue audit events that represent verification or rejection, not domain outcomes alone.  <!-- BLOCKED: Phase 06/07 audit event types not implemented -->
+- [x] T145 [US5] Create `phase08/src/main/java/com/ecotwins/demo/integration/CompositeSecurityViewSource.java`; combine adapters, sort deterministically, and isolate a failing adapter without hiding successful results.
+- [x] T146 [US5] Create `phase08/src/main/java/com/ecotwins/demo/security/SecurityDashboardService.java`; assemble security events, apply redaction, and return `SecurityStatusView` with source failure handling.
+- [x] T147 [US5] Update `phase08/src/main/java/com/ecotwins/demo/snapshot/IntegrationViewService.java` to populate the `security` section from `SecurityDashboardService`.
+- [x] T148 [US5] Create `phase08/src/main/java/com/ecotwins/demo/security/SecurityEventSanitizer.java`; normalize reason text, remove forbidden values, and guarantee no signature/key/ciphertext bytes reach a view.
+- [x] T149 [US5] Add `phase08/src/test/java/com/ecotwins/demo/security/SecurityDashboardServiceTest.java`; verify assembly, redaction, failure isolation, and summary counts.
+- [x] T150 [US5] Add `phase08/src/test/java/com/ecotwins/demo/security/SecurityViewIsolationTest.java`; assert security views do not import or create emergency/rescue/forecast domain state.
 
 **Checkpoint**: US5 works independently — verification outcomes are visible, rejections are explicit, and secrets stay hidden.
 
@@ -349,28 +349,28 @@
 
 ### Tests for User Story 6
 
-- [ ] T151 [P] [US6] Write `src/test/java/com/ecotwins/demo/audit/AuditCompletenessTest.java`; verify scenario start, stage, security, evaluation, failure, and abort events each produce one traceable audit record.
-- [ ] T152 [P] [US6] Write `src/test/java/com/ecotwins/demo/audit/AuditPrivacyTest.java`; verify audit and JSON contain no description, payload, key, signature, credential, ciphertext, wrapped key, IV, or real-world claim.
-- [ ] T153 [P] [US6] Write `src/test/java/com/ecotwins/demo/audit/TraceabilityTest.java`; verify a view/evaluation can be traced to its run and relevant audit events through `causationId`.
-- [ ] T154 [P] [US6] Write `src/test/java/com/ecotwins/demo/scenario/ScenarioSourceFailureTest.java`; make a source fail during a run and verify the failure is recorded, the run is incomplete where required, and stale/failed data is not shown as current.
-- [ ] T155 [P] [US6] Write `src/test/java/com/ecotwins/demo/scenario/ResetAuditTest.java`; verify reset preserves the previous run's audit and creates a new run trace without overwriting history.
-- [ ] T156 [P] [US6] Write `src/test/java/com/ecotwins/demo/ReproducibilityTest.java`; run identical scenarios with fresh stores and fixed clocks and compare stage outcomes, view values, evaluation metrics, and audit action sequence.
+- [x] T151 [P] [US6] Write `phase08/src/test/java/com/ecotwins/demo/audit/AuditCompletenessTest.java`; verify scenario start, stage, security, evaluation, failure, and abort events each produce one traceable audit record.
+- [x] T152 [P] [US6] Write `phase08/src/test/java/com/ecotwins/demo/audit/AuditPrivacyTest.java`; verify audit and JSON contain no description, payload, key, signature, credential, ciphertext, wrapped key, IV, or real-world claim.
+- [x] T153 [P] [US6] Write `phase08/src/test/java/com/ecotwins/demo/audit/TraceabilityTest.java`; verify a view/evaluation can be traced to its run and relevant audit events through `causationId`.
+- [x] T154 [P] [US6] Write `phase08/src/test/java/com/ecotwins/demo/scenario/ScenarioSourceFailureTest.java`; make a source fail during a run and verify the failure is recorded, the run is incomplete where required, and stale/failed data is not shown as current.
+- [x] T155 [P] [US6] Write `phase08/src/test/java/com/ecotwins/demo/scenario/ResetAuditTest.java`; verify reset preserves the previous run's audit and creates a new run trace without overwriting history.
+- [x] T156 [P] [US6] Write `phase08/src/test/java/com/ecotwins/demo/ReproducibilityTest.java`; run identical scenarios with fresh stores and fixed clocks and compare stage outcomes, view values, evaluation metrics, and audit action sequence.
 
 ### Implementation for User Story 6
 
-- [ ] T157 [US6] Create `src/main/java/com/ecotwins/demo/audit/AuditIdGenerator.java`; produce `AUD-<runId>-<six-digit-sequence>` deterministically per run and reject duplicate IDs.
-- [ ] T158 [US6] Create `src/main/java/com/ecotwins/demo/audit/IntegrationAuditService.java`; centralize event creation, redaction, causation IDs, and append-only recording through `IntegrationAuditPort`.
-- [ ] T159 [US6] Create `src/main/java/com/ecotwins/demo/audit/ScenarioAuditMapper.java`; map scenario start, step, pause, resume, reset, abort, completion, and failure to audit events.
-- [ ] T160 [US6] Create `src/main/java/com/ecotwins/demo/audit/EvaluationAuditMapper.java`; map evaluation request, report generation, unavailable metric, and failure to audit events.
-- [ ] T161 [US6] Create `src/main/java/com/ecotwins/demo/audit/SecurityAuditMapper.java`; map visible security pass/reject events to audit records without duplicating source-sensitive details.
-- [ ] T162 [US6] Create `src/main/java/com/ecotwins/demo/audit/RunTraceService.java`; build `AuditTrace` from all run events, link `causationId` values, detect missing links, and set `complete` only when the chain is intact.
-- [ ] T163 [US6] Create `src/main/java/com/ecotwins/demo/scenario/SourceFailureHandler.java`; convert source exceptions into `ViewAvailability.failed`, record the source failure, and never replace the failure with stale data as current.
-- [ ] T164 [US6] Create `src/main/java/com/ecotwins/demo/ReproducibilityService.java`; compare two `IntegratedView` values and two `EvaluationReport` values while ignoring run/report IDs and real timestamps; return differences as a list.
-- [ ] T165 [US6] Wire `IntegrationAuditService` into `src/main/java/com/ecotwins/demo/scenario/ScenarioRunService.java`, `src/main/java/com/ecotwins/demo/scenario/EndToEndScenarioService.java`, and `src/main/java/com/ecotwins/demo/scenario/ScenarioFacade.java` so every transition is audited exactly once.
-- [ ] T166 [US6] Wire `IntegrationAuditService` into `src/main/java/com/ecotwins/demo/evaluation/EvaluationService.java` and `src/main/java/com/ecotwins/demo/evaluation/EvaluationFacade.java` so every evaluation and unavailable metric is audited.
-- [ ] T167 [US6] Wire `SourceFailureHandler` and audit warnings into `src/main/java/com/ecotwins/demo/snapshot/IntegrationViewService.java`, `src/main/java/com/ecotwins/demo/view/TrafficDashboardService.java`, `src/main/java/com/ecotwins/demo/view/EmergencyDashboardService.java`, and `src/main/java/com/ecotwins/demo/security/SecurityDashboardService.java`.
-- [ ] T168 [US6] Add `src/test/java/com/ecotwins/demo/audit/RunTraceServiceTest.java`; verify complete/incomplete traces, causation links, and missing-link detection.
-- [ ] T169 [US6] Add `src/test/java/com/ecotwins/demo/ReproducibilityServiceTest.java`; verify identical results produce no differences and changed metrics/views are reported precisely.
+- [x] T157 [US6] Create `phase08/src/main/java/com/ecotwins/demo/audit/AuditIdGenerator.java`; produce `AUD-<runId>-<six-digit-sequence>` deterministically per run and reject duplicate IDs.
+- [x] T158 [US6] Create `phase08/src/main/java/com/ecotwins/demo/audit/IntegrationAuditService.java`; centralize event creation, redaction, causation IDs, and append-only recording through `IntegrationAuditPort`.
+- [x] T159 [US6] Create `phase08/src/main/java/com/ecotwins/demo/audit/ScenarioAuditMapper.java`; map scenario start, step, pause, resume, reset, abort, completion, and failure to audit events.
+- [x] T160 [US6] Create `phase08/src/main/java/com/ecotwins/demo/audit/EvaluationAuditMapper.java`; map evaluation request, report generation, unavailable metric, and failure to audit events.
+- [x] T161 [US6] Create `phase08/src/main/java/com/ecotwins/demo/audit/SecurityAuditMapper.java`; map visible security pass/reject events to audit records without duplicating source-sensitive details.
+- [x] T162 [US6] Create `phase08/src/main/java/com/ecotwins/demo/audit/RunTraceService.java`; build `AuditTrace` from all run events, link `causationId` values, detect missing links, and set `complete` only when the chain is intact.
+- [x] T163 [US6] Create `phase08/src/main/java/com/ecotwins/demo/scenario/SourceFailureHandler.java`; convert source exceptions into `ViewAvailability.failed`, record the source failure, and never replace the failure with stale data as current.
+- [x] T164 [US6] Create `phase08/src/main/java/com/ecotwins/demo/ReproducibilityService.java`; compare two `IntegratedView` values and two `EvaluationReport` values while ignoring run/report IDs and real timestamps; return differences as a list.
+- [x] T165 [US6] Wire `IntegrationAuditService` into `phase08/src/main/java/com/ecotwins/demo/scenario/ScenarioRunService.java`, `phase08/src/main/java/com/ecotwins/demo/scenario/EndToEndScenarioService.java`, and `phase08/src/main/java/com/ecotwins/demo/scenario/ScenarioFacade.java` so every transition is audited exactly once.
+- [x] T166 [US6] Wire `IntegrationAuditService` into `phase08/src/main/java/com/ecotwins/demo/evaluation/EvaluationService.java` and `phase08/src/main/java/com/ecotwins/demo/evaluation/EvaluationFacade.java` so every evaluation and unavailable metric is audited.
+- [x] T167 [US6] Wire `SourceFailureHandler` and audit warnings into `phase08/src/main/java/com/ecotwins/demo/snapshot/IntegrationViewService.java`, `phase08/src/main/java/com/ecotwins/demo/view/TrafficDashboardService.java`, `phase08/src/main/java/com/ecotwins/demo/view/EmergencyDashboardService.java`, and `phase08/src/main/java/com/ecotwins/demo/security/SecurityDashboardService.java`.
+- [x] T168 [US6] Add `phase08/src/test/java/com/ecotwins/demo/audit/RunTraceServiceTest.java`; verify complete/incomplete traces, causation links, and missing-link detection.
+- [x] T169 [US6] Add `phase08/src/test/java/com/ecotwins/demo/ReproducibilityServiceTest.java`; verify identical results produce no differences and changed metrics/views are reported precisely.
 
 **Checkpoint**: US6 works independently — runs are reproducible, auditable, traceable, and honest about failures.
 
@@ -380,31 +380,31 @@
 
 **Purpose**: Demo-facing page, HTTP endpoints, full validation, performance, documentation, and traceability closure.
 
-- [ ] T170 [P] Update `docs/integration-dashboard-evaluation.md` with architecture, scenario list, endpoint list, metric definitions, baseline caveats, demo run instructions, and Phase 08 scope boundaries.
-- [ ] T171 [P] Create `Front-end/integration/ecotwins-dashboard.html` as a static page with sections for scenario controls, traffic/emissions/forecast, emergency/rescue, security verification, evaluation, and audit; show `SIMULATED`, `ESTIMATE`, `STALE`, and `UNAVAILABLE` labels.
-- [ ] T172 [P] Create `Front-end/integration/ecotwins-dashboard.js` to call the HTTP endpoints and render all sections without mutating domain state.
-- [ ] T173 Create `src/main/java/com/ecotwins/demo/web/DemoHttpServer.java` using JDK `HttpServer`; expose `start()`, `stop()`, `port()`; serve `GET /` from the static page and JSON endpoints.
-- [ ] T174 Create `src/main/java/com/ecotwins/demo/web/DemoApiHandler.java`; implement `GET /api/demo/scenarios`, `GET /api/demo/runs/{runId}`, `GET /api/demo/runs/{runId}/view`, `GET /api/demo/runs/{runId}/evaluation`, `GET /api/demo/runs/{runId}/audit`, and POST start/pause/resume/step/abort/reset actions.
-- [ ] T175 Create `src/main/java/com/ecotwins/demo/web/DemoServerLauncher.java`; wire configuration, `StandardScenarioCatalog`, in-memory stores, prior-phase adapters, `PriorPhaseScenarioActionAdapter`, `DemoFixtureFactory`, `DemoHttpServer`, and a demo run on `DemoDefaults.HTTP_PORT`; document the launch command.
-- [ ] T176 [P] Write `src/test/java/com/ecotwins/demo/web/DemoHttpServerTest.java`; verify static page, scenario list, view JSON, unknown path 404, and port release.
-- [ ] T177 [P] Write `src/test/java/com/ecotwins/demo/web/DemoApiHandlerTest.java`; verify start/pause/resume/step/abort/reset endpoints, invalid transitions, and no direct domain mutation from GET routes.
-- [ ] T178 [P] Write `src/test/java/com/ecotwins/demo/IntegrationEndToEndTest.java`; run `SCN-EVALUATION` with fake action port, verify every stage, integrated view sections, evaluation report, security section, and audit trace.
-- [ ] T179 [P] Write `src/test/java/com/ecotwins/demo/IntegrationPerformanceTest.java`; create 20 emergencies and 100 security events, build an integrated view and evaluation, and require completion within 2 seconds locally with deterministic ordering.
-- [ ] T180 [P] Write `src/test/java/com/ecotwins/demo/SecurityRedactionSuiteTest.java`; scan all view/audit/evaluation JSON and confirm no forbidden secret/payload fields or plaintext descriptions.
-- [ ] T181 [P] Write `src/test/java/com/ecotwins/demo/ScopeBoundaryTest.java`; assert Phase 08 code does not reimplement forecasting, emergency acceptance, prioritization, routing, or cryptography algorithms and does not create prior-phase entities directly.
-- [ ] T182 Harden `src/main/java/com/ecotwins/demo/snapshot/IntegrationViewService.java` and dashboard services for duplicate updates, missing sources, stale data, and repeated failures without duplicate audit or fabricated success.
-- [ ] T183 Harden `src/main/java/com/ecotwins/demo/scenario/ScenarioRunService.java` and `EndToEndScenarioService.java` for duplicate step calls, pause/resume races, reset during an active stage, and terminal-state protection.
-- [ ] T184 Harden `src/main/java/com/ecotwins/demo/evaluation/EvaluationService.java` for repeated evaluation, incomplete runs, unavailable baseline, changed input, and report-store failure without losing the in-memory result.
-- [ ] T185 Create `src/main/java/com/ecotwins/demo/integration/PriorPhaseScenarioActionAdapter.java` implementing `ScenarioActionPort`; dispatch each scenario event to the correct prior-phase facade, resolve entities only from supplied fixtures/maps, surface security rejections and unavailable inputs explicitly, and never create prior-phase entities directly.
-- [ ] T186 Write `src/test/java/com/ecotwins/demo/integration/PriorPhaseScenarioActionAdapterTest.java`; verify every event type maps to the expected facade call, missing or invalid fixtures fail clearly, security rejection remains visible, and no direct prior-phase mutation occurs.
-- [ ] T187 Create `src/main/java/com/ecotwins/demo/integration/DemoFixtureFactory.java`; build deterministic traffic, emission, forecast, report-envelope, admin-decision, signal-command, and rescue fixtures through prior-phase public APIs and test keys, never hard-coded production secrets.
-- [ ] T188 Write `src/test/java/com/ecotwins/demo/integration/DemoFixtureFactoryTest.java`; verify fixtures are valid for normal scenarios, invalid fixtures are clearly labeled, identifiers are deterministic, and no sensitive plaintext is logged.
-- [ ] T189 Add a traceability review to `docs/integration-dashboard-evaluation.md` mapping FR-001..FR-065 and SC-001..SC-020 to tasks/tests; list any unavailable coverage explicitly.
-- [ ] T190 Run `mvn -q test` from repository root, record the result in `docs/integration-dashboard-evaluation.md`, and fix all failures without weakening assertions.
-- [ ] T191 Run `mvn -q -DskipTests package`, record the result in `docs/integration-dashboard-evaluation.md`, and verify prior-phase imports are confined to `com.ecotwins.demo.integration` and `web` wiring.
-- [ ] T192 Review all code against `specs/007-integration-dashboard-evaluation/spec.md` and record the result in `docs/integration-dashboard-evaluation.md`; confirm no out-of-scope real-world integration, no fabricated metrics/routes, and no sensitive data exposure.
-- [ ] T193 Verify every task in `specs/007-integration-dashboard-evaluation/tasks.md` follows the checklist format: checkbox, sequential ID, `[P]` only when independent, `[USn]` only in story phases, and exact file path.
-- [ ] T194 Record final validation results, known blockers, and any deferred prior-phase integration in `docs/integration-dashboard-evaluation.md`.
+- [x] T170 [P] Update `phase08/docs/integration-dashboard-evaluation.md` with architecture, scenario list, endpoint list, metric definitions, baseline caveats, demo run instructions, and Phase 08 scope boundaries.
+- [x] T171 [P] Create `phase08/Front-end/integration/ecotwins-dashboard.html` as a static page with sections for scenario controls, traffic/emissions/forecast, emergency/rescue, security verification, evaluation, and audit; show `SIMULATED`, `ESTIMATE`, `STALE`, and `UNAVAILABLE` labels.
+- [x] T172 [P] Create `phase08/Front-end/integration/ecotwins-dashboard.js` to call the HTTP endpoints and render all sections without mutating domain state.
+- [x] T173 Create `phase08/src/main/java/com/ecotwins/demo/web/DemoHttpServer.java` using JDK `HttpServer`; expose `start()`, `stop()`, `port()`; serve `GET /` from the static page and JSON endpoints.
+- [x] T174 Create `phase08/src/main/java/com/ecotwins/demo/web/DemoApiHandler.java`; implement `GET /api/demo/scenarios`, `GET /api/demo/runs/{runId}`, `GET /api/demo/runs/{runId}/view`, `GET /api/demo/runs/{runId}/evaluation`, `GET /api/demo/runs/{runId}/audit`, and POST start/pause/resume/step/abort/reset actions.
+- [x] T175 Create `phase08/src/main/java/com/ecotwins/demo/web/DemoServerLauncher.java`; wire configuration, `StandardScenarioCatalog`, in-memory stores, prior-phase adapters, `PriorPhaseScenarioActionAdapter`, `DemoFixtureFactory`, `DemoHttpServer`, and a demo run on `DemoDefaults.HTTP_PORT`; document the launch command.
+- [x] T176 [P] Write `phase08/src/test/java/com/ecotwins/demo/web/DemoHttpServerTest.java`; verify static page, scenario list, view JSON, unknown path 404, and port release.
+- [x] T177 [P] Write `phase08/src/test/java/com/ecotwins/demo/web/DemoApiHandlerTest.java`; verify start/pause/resume/step/abort/reset endpoints, invalid transitions, and no direct domain mutation from GET routes.
+- [x] T178 [P] Write `phase08/src/test/java/com/ecotwins/demo/IntegrationEndToEndTest.java`; run `SCN-EVALUATION` with fake action port, verify every stage, integrated view sections, evaluation report, security section, and audit trace.
+- [x] T179 [P] Write `phase08/src/test/java/com/ecotwins/demo/IntegrationPerformanceTest.java`; create 20 emergencies and 100 security events, build an integrated view and evaluation, and require completion within 2 seconds locally with deterministic ordering.
+- [x] T180 [P] Write `phase08/src/test/java/com/ecotwins/demo/SecurityRedactionSuiteTest.java`; scan all view/audit/evaluation JSON and confirm no forbidden secret/payload fields or plaintext descriptions.
+- [x] T181 [P] Write `phase08/src/test/java/com/ecotwins/demo/ScopeBoundaryTest.java`; assert Phase 08 code does not reimplement forecasting, emergency acceptance, prioritization, routing, or cryptography algorithms and does not create prior-phase entities directly.
+- [x] T182 Harden `phase08/src/main/java/com/ecotwins/demo/snapshot/IntegrationViewService.java` and dashboard services for duplicate updates, missing sources, stale data, and repeated failures without duplicate audit or fabricated success.
+- [x] T183 Harden `phase08/src/main/java/com/ecotwins/demo/scenario/ScenarioRunService.java` and `EndToEndScenarioService.java` for duplicate step calls, pause/resume races, reset during an active stage, and terminal-state protection.
+- [x] T184 Harden `phase08/src/main/java/com/ecotwins/demo/evaluation/EvaluationService.java` for repeated evaluation, incomplete runs, unavailable baseline, changed input, and report-store failure without losing the in-memory result.
+- [x] T185 Create `phase08/src/main/java/com/ecotwins/demo/integration/PriorPhaseScenarioActionAdapter.java` implementing `ScenarioActionPort`; dispatch each scenario event to the correct prior-phase facade, resolve entities only from supplied fixtures/maps, surface security rejections and unavailable inputs explicitly, and never create prior-phase entities directly.
+- [x] T186 Write `phase08/src/test/java/com/ecotwins/demo/integration/PriorPhaseScenarioActionAdapterTest.java`; verify every event type maps to the expected facade call, missing or invalid fixtures fail clearly, security rejection remains visible, and no direct prior-phase mutation occurs.
+- [x] T187 Create `phase08/src/main/java/com/ecotwins/demo/integration/DemoFixtureFactory.java`; build deterministic traffic, emission, forecast, report-envelope, admin-decision, signal-command, and rescue fixtures through prior-phase public APIs and test keys, never hard-coded production secrets.
+- [x] T188 Write `phase08/src/test/java/com/ecotwins/demo/integration/DemoFixtureFactoryTest.java`; verify fixtures are valid for normal scenarios, invalid fixtures are clearly labeled, identifiers are deterministic, and no sensitive plaintext is logged.
+- [x] T189 Add a traceability review to `phase08/docs/integration-dashboard-evaluation.md` mapping FR-001..FR-065 and SC-001..SC-020 to tasks/tests; list any unavailable coverage explicitly.
+- [ ] T190 Run `mvn -q test` from repository root, record the result in `phase08/docs/integration-dashboard-evaluation.md`, and fix all failures without weakening assertions.  <!-- BLOCKED: no Maven binary in this environment; manual javac --release 17 + JUnit Platform launcher verification recorded in docs -->
+- [ ] T191 Run `mvn -q -DskipTests package`, record the result in `phase08/docs/integration-dashboard-evaluation.md`, and verify prior-phase imports are confined to `com.ecotwins.demo.integration` and `web` wiring.  <!-- BLOCKED: no Maven binary in this environment; javac compilation + import scan verified; recorded in docs -->
+- [x] T192 Review all code against `specs/007-integration-dashboard-evaluation/spec.md` and record the result in `phase08/docs/integration-dashboard-evaluation.md`; confirm no out-of-scope real-world integration, no fabricated metrics/routes, and no sensitive data exposure.
+- [x] T193 Verify every task in `specs/007-integration-dashboard-evaluation/tasks.md` follows the checklist format: checkbox, sequential ID, `[P]` only when independent, `[USn]` only in story phases, and exact file path.
+- [x] T194 Record final validation results, known blockers, and any deferred prior-phase integration in `phase08/docs/integration-dashboard-evaluation.md`.
 
 ---
 
@@ -447,7 +447,7 @@
 2. Deliver US1 scenario control, then US2 traffic/emissions/forecast and US3 emergency/rescue as the MVP.
 3. Add US4 baseline evaluation, then US5 security visibility and US6 audit/reproducibility.
 4. Add the HTTP page/endpoints, wire the prior-phase scenario action adapter and deterministic demo fixtures, then run full end-to-end, performance, redaction, scope, and traceability checks.
-5. Record blockers in `docs/integration-dashboard-evaluation.md` rather than weakening prior-phase verification.
+5. Record blockers in `phase08/docs/integration-dashboard-evaluation.md` rather than weakening prior-phase verification.
 
 ---
 

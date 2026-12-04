@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.ecotwins</groupId>
+    <artifactId>ecotwins-parent</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+
+    <name>EcoTwins Reactor Parent</name>
+    <description>
+        Single-root Maven reactor aggregator. Modules: phase02 (com.ecotwins:ecotwins-security, preserved, unmodified)
+        and phase08 (com.ecotwins:ecotwins-phase08, Integration, Dashboard &amp; Evaluation). Build entry point
+        <code>mvn test</code> / <code>mvn -q test</code> from repository root; <code>mvn -q -DskipTests package</code>
+        to package. No Spring/web framework/database is added.
+    </description>
+
+    <!-- Reactor modules; root `mvn test` builds Phase 02 first, then Phase 08. -->
+    <modules>
+        <module>phase02</module>
+        <module>phase08</module>
+    </modules>
+
+    <properties>
+        <maven.compiler.release>17</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+    </properties>
+</project>
