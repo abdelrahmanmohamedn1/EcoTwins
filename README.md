@@ -55,8 +55,6 @@ adapters for **Phase 03-07 are blocked because those phases are not implemented*
 
 ## Validation
 
-In this environment **Maven is unavailable**, so `mvn -q test` / `mvn -q -DskipTests package` are
-**blocked** (not silently substituted). Manual verification in-session: JDK 25 `javac --release 17`
-compilation of Phase 02 + Phase 08 + JUnit Platform launcher — **Phase 08 176/176, Phase 02
-121/121**, using locally cached **Jackson 2.18.6**. Phase 08 module pom pins Jackson 2.17.2 for a
-real Maven build. See `phase08/docs/integration-dashboard-evaluation.md`.
+Validation on Java 17 / Maven 3.9.16: `mvn -q test` passed **297/297 tests** (Phase 08 176,
+Phase 02 121; 0 failures/errors/skips), and `mvn -q -DskipTests package` succeeded. The remaining
+blocked tasks depend on absent Phase 03–07 public APIs; see `phase08/docs/integration-dashboard-evaluation.md`.

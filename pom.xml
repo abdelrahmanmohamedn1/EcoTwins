@@ -13,7 +13,7 @@
     <description>
         Single-root Maven reactor aggregator. Modules: phase02 (com.ecotwins:ecotwins-security, preserved, unmodified)
         and phase08 (com.ecotwins:ecotwins-phase08, Integration, Dashboard &amp; Evaluation). Build entry point
-        <code>mvn test</code> / <code>mvn -q test</code> from repository root; <code>mvn -q -DskipTests package</code>
+        `mvn test` / `mvn -q test` from repository root; `mvn -q -DskipTests package`
         to package. No Spring/web framework/database is added.
     </description>
 

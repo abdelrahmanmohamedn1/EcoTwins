@@ -178,19 +178,12 @@ not wired (those phases are absent), so dispatched events surface `ScenarioExcep
 fixtures through Phase-02 public APIs with in-memory test keys, plus Phase-08 own fixtures;
 Phase-03/04/05/07 fixture types cannot be produced through absent prior-phase APIs.
 
-**Validation environment blockers.** This environment has **no Maven binary** (`mvn` not on
-PATH; no Maven wrapper in the repository; no Maven distribution in the local `.m2`; no Maven
-core jar) and **no Java 17 JDK** (a JDK **25** at
-`C:\Users\NUMBER 1\.gradle\jdks\eclipse_adoptium-25-amd64-windows.2` is available; **Git** is
-present, branch `my-work`). Tools were NOT installed silently. Exact `mvn -q test` /
-`mvn -q -DskipTests package` **cannot run here** (no Maven); they remain **blocked**, not passed.
-**Verified manual result in this session:** `javac --release 17` compilation of **Phase 02 +
-Phase 08** (separate modules; Phase 02 unmodified) succeeded on JDK 25, and a **JUnit Platform
-launcher** run reported **Phase 08 176/176** + **Phase 02 121/121** (297 total, 0 failures),
-using **locally cached Jackson 2.18.6** (`jackson-databind`/`jackson-core`/`jackson-annotations`/
-`jackson-datatype-jsr310`, all 2.18.6; the `phase08` pom pins Jackson 2.17.2 for a real Maven
-build; Maven would resolve its own classpath). No `LocalDateTime.now()`/`Instant.now()` in
-Phase 08. `specs/007.../spec.md` + `tasks.md` absent.
+**Validation environment.** Installed Microsoft OpenJDK 17.0.10.7 and Apache Maven 3.9.16
+for this user environment; Maven archive SHA-512 matched Apache's published checksum. From the
+repository root, `mvn -q test` passed: **Phase 08 176/176**, **Phase 02 121/121** (**297 total,
+0 failures, 0 errors, 0 skipped**). `mvn -q -DskipTests package` also succeeded. Phase 02 source
+and module are unchanged. Prior-phase imports in Phase 08 are confined to `com.ecotwins.demo.integration`;
+no `LocalDateTime.now()`/`Instant.now()` in Phase 08. `specs/007.../spec.md` + `tasks.md` absent.
 
 ## Traceability review (T189)
 
@@ -303,16 +296,11 @@ coverage. Every SC ID SC-001..SC-020 appears below.
 
 ## Validation results (T190, T191, T194)
 
-- **T190 `mvn -q test`** (from repository root; root `mvn test` is the entry point): BLOCKED - no
-  Maven binary in this environment (see blockers); **not** claimed passed. Manual verification
-  instead: JDK 25 `javac --release 17` clean compile of Phase 02 + Phase 08 (separate modules;
-  Phase 02 unmodified) + JUnit Platform launcher — Phase 08 suite **176/176** + Phase 02 suite
-  **121/121** (297 total, 0 failures), locally cached **Jackson 2.18.6**; exact `mvn` output could
-  not be captured here. No assertions weakened; Phase 08 restructured as its own `phase08` Maven
-  module under a `pom`-packaged reactor parent.
-- **T191 `mvn -q -DskipTests package`**: BLOCKED - no Maven binary; **not** claimed passed.
-  Compilation verified via `javac --release 17`. Prior-phase imports confined to
-  `com.ecotwins.demo.integration` + `web` (`ScopeBoundaryTest` T181 + manual scan).
+- **T190 `mvn -q test`** (from repository root): PASS on Java 17 / Maven 3.9.16 — Phase 08
+  **176/176**, Phase 02 **121/121**, total **297 tests, 0 failures/errors/skips**. No assertions
+  weakened.
+- **T191 `mvn -q -DskipTests package`**: PASS on Java 17 / Maven 3.9.16. Prior-phase imports
+  are confined to `com.ecotwins.demo.integration`; scope boundary also covered by T181.
 - **T192 spec review**: no `specs/007...spec.md`; no out-of-scope real-world integration; no
   fabricated metrics/routes; no sensitive-data exposure. `ScopeBoundaryTest` + redaction suite.
 - **T193 checklist format**: `phase08/task` checkbox + sequential ID + `[P]`/`[USn]` + exact
